@@ -1,7 +1,13 @@
 import type { CSSProperties } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AbsoluteFill, Audio, Img, Sequence, Video, interpolate, useCurrentFrame } from "remotion";
-import type { CaptionChunk, CaptionStyle, Overlay, Project, Scene, ZoomKeyframe } from "@vokk/shared";
+import type { CaptionChunk, CaptionStyle, Cut, Overlay, Project, Scene, ZoomKeyframe } from "@vokk/shared";
+import {
+  buildPlaybackSegments,
+  outputTimeToSourceTime,
+  sourceRangeToOutputSegments,
+  type PlaybackSegment
+} from "@vokk/shared";
 import { DEFAULT_FPS } from "@vokk/shared/constants";
 import { APP_BRAND } from "@/lib/brand";
 import { CaptionOverlay } from "./CaptionOverlay";
@@ -21,6 +27,7 @@ export type VideoCompositionProps = {
   captionStyle: CaptionStyle;
   overlays: Overlay[];
   scenes: Scene[];
+  cuts: Cut[];
   zooms: ZoomKeyframe[];
 };
 
@@ -32,14 +39,17 @@ export function VideoComposition({
   captionStyle,
   overlays,
   scenes,
+  cuts,
   zooms
 }: VideoCompositionProps) {
   const frame = useCurrentFrame();
-  const time = frame / DEFAULT_FPS;
-  const activeZoom = zooms.find((zoom) => time >= zoom.start_time && time <= zoom.end_time);
+  const outputTime = frame / DEFAULT_FPS;
+  const segments = buildPlaybackSegments(project.duration_seconds ?? 0, cuts);
+  const sourceTime = outputTimeToSourceTime(outputTime, segments);
+  const activeZoom = zooms.find((zoom) => sourceTime >= zoom.start_time && sourceTime <= zoom.end_time);
   const scale = activeZoom
     ? interpolate(
-        time,
+        sourceTime,
         [activeZoom.start_time, activeZoom.end_time],
         [activeZoom.scale_from, activeZoom.scale_to],
         { extrapolateLeft: "clamp", extrapolateRight: "clamp" }
@@ -55,13 +65,14 @@ export function VideoComposition({
         }}
       >
         {videoSrc ? (
-          <ResilientPreviewVideo
+          <SegmentedPreviewVideo
             src={videoSrc}
+            segments={segments}
             style={{
               width: "100%",
               height: "100%",
               objectFit: "cover",
-              filter: getSceneVideoFilter(scenes, time)
+              filter: getSceneVideoFilter(scenes, sourceTime)
             }}
           />
         ) : (
@@ -80,49 +91,92 @@ export function VideoComposition({
         )}
       </AbsoluteFill>
 
-      <BrollLayer scenes={scenes} time={time} />
-      <SceneFilterOverlay scenes={scenes} time={time} />
+      <BrollLayer scenes={scenes} segments={segments} sourceTime={sourceTime} />
+      <SceneFilterOverlay scenes={scenes} time={sourceTime} />
       {musicSrc ? <Audio key={musicSrc} src={musicSrc} volume={project.bg_music_volume} /> : null}
-      <OverlayLayer overlays={overlays} />
+      <OverlayLayer overlays={overlays} time={sourceTime} />
       <CaptionOverlay
         captions={captions}
+        time={sourceTime}
         styleConfig={captionStyle}
         positionXPct={project.caption_position_x_pct}
         positionPct={project.caption_position_pct}
         fontSize={project.caption_font_size}
       />
-      <SceneTransitionOverlay scenes={scenes} time={time} />
+      <SceneTransitionOverlay scenes={scenes} time={sourceTime} />
     </AbsoluteFill>
   );
 }
 
-function BrollLayer({ scenes, time }: { scenes: Scene[]; time: number }) {
+function SegmentedPreviewVideo({
+  src,
+  segments,
+  style
+}: {
+  src: string;
+  segments: PlaybackSegment[];
+  style: CSSProperties;
+}) {
+  return (
+    <>
+      {segments.map((segment, index) => (
+        <Sequence
+          key={`${segment.sourceStart}-${segment.sourceEnd}-${index}`}
+          from={Math.round(segment.outputStart * DEFAULT_FPS)}
+          durationInFrames={Math.max(1, Math.round(segment.duration * DEFAULT_FPS))}
+        >
+          <ResilientPreviewVideo
+            src={src}
+            trimBefore={Math.max(0, Math.round(segment.sourceStart * DEFAULT_FPS))}
+            style={style}
+          />
+        </Sequence>
+      ))}
+    </>
+  );
+}
+
+function BrollLayer({
+  scenes,
+  segments,
+  sourceTime
+}: {
+  scenes: Scene[];
+  segments: PlaybackSegment[];
+  sourceTime: number;
+}) {
   return (
     <>
       {scenes
         .filter((scene) => scene.broll_asset_url && scene.broll_asset_type && scene.broll_asset_type !== "none")
-        .map((scene) => {
+        .flatMap((scene) => {
           const brollStart = scene.broll_start_time ?? scene.start_time;
           const brollEnd = scene.broll_end_time ?? scene.end_time;
-          const startFrame = Math.max(0, Math.round(brollStart * DEFAULT_FPS));
-          const durationInFrames = Math.max(1, Math.round((brollEnd - brollStart) * DEFAULT_FPS));
-          const active = time >= brollStart && time < brollEnd;
+          const clips = sourceRangeToOutputSegments(segments, brollStart, brollEnd);
+          const active = sourceTime >= brollStart && sourceTime < brollEnd;
           const progress =
             brollEnd > brollStart
-              ? interpolate(time, [brollStart, brollEnd], [0, 1], {
+              ? interpolate(sourceTime, [brollStart, brollEnd], [0, 1], {
                   extrapolateLeft: "clamp",
                   extrapolateRight: "clamp"
                 })
               : 0;
 
-          return (
-            <Sequence key={scene.id} from={startFrame} durationInFrames={durationInFrames}>
+          return clips.map((clip, index) => (
+            <Sequence
+              key={`${scene.id}-${clip.outputStart}-${index}`}
+              from={Math.round(clip.outputStart * DEFAULT_FPS)}
+              durationInFrames={Math.max(1, Math.round(clip.duration * DEFAULT_FPS))}
+            >
               <AbsoluteFill style={brollFrameStyle(scene, active)}>
                 {scene.broll_asset_type === "video" ? (
                   <Video
                     src={scene.broll_asset_url!}
                     muted
-                    trimBefore={Math.max(0, scene.broll_start_frame)}
+                    trimBefore={Math.max(
+                      0,
+                      scene.broll_start_frame + Math.round((clip.sourceStart - brollStart) * DEFAULT_FPS)
+                    )}
                     pauseWhenBuffering
                     acceptableTimeShiftInSeconds={PREVIEW_VIDEO_TIME_SHIFT_SECONDS}
                     style={brollMediaStyle(scene, progress)}
@@ -132,13 +186,13 @@ function BrollLayer({ scenes, time }: { scenes: Scene[]; time: number }) {
                 )}
               </AbsoluteFill>
             </Sequence>
-          );
+          ));
         })}
     </>
   );
 }
 
-function ResilientPreviewVideo({ src, style }: { src: string; style: CSSProperties }) {
+function ResilientPreviewVideo({ src, trimBefore, style }: { src: string; trimBefore: number; style: CSSProperties }) {
   const frame = useCurrentFrame();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const latestFrameRef = useRef(frame);
@@ -189,7 +243,7 @@ function ResilientPreviewVideo({ src, style }: { src: string; style: CSSProperti
         video.cancelVideoFrameCallback(callbackHandle);
       }
     };
-  }, [markPaintProgress, recoveryKey, resetPaintWatch, src]);
+  }, [markPaintProgress, recoveryKey, resetPaintWatch, src, trimBefore]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -220,9 +274,10 @@ function ResilientPreviewVideo({ src, style }: { src: string; style: CSSProperti
 
   return (
     <Video
-      key={`${src}-${recoveryKey}`}
+      key={`${src}-${trimBefore}-${recoveryKey}`}
       ref={videoRef}
       src={src}
+      trimBefore={trimBefore}
       pauseWhenBuffering
       acceptableTimeShiftInSeconds={PREVIEW_VIDEO_TIME_SHIFT_SECONDS}
       onCanPlay={markPaintProgress}

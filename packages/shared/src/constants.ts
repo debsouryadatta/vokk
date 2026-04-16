@@ -29,7 +29,7 @@ export const AUTO_EDIT_PRESETS: Array<{
   {
     id: "bold_shorts",
     name: "Viral Punch",
-    description: "High-contrast captions, stronger hooks, punchier movement.",
+    description: "High-contrast captions, stronger openings, punchier movement.",
     captionStyleId: "hormozi-3",
     zoomIntensity: "balanced"
   },

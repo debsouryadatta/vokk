@@ -20,7 +20,7 @@ export type ExportPresetId =
   | "square_1080p"
   | "youtube_1080p"
   | "youtube_720p";
-export type DraftRegenerateTarget = "hook" | "captions" | "broll" | "pacing" | "music" | "thumbnail";
+export type DraftRegenerateTarget = "captions" | "broll" | "pacing" | "music" | "thumbnail";
 
 export type CaptionBackgroundType = "pill" | "shadow" | "outline" | "none";
 export type CaptionTextCase = "uppercase" | "title" | "lowercase";
@@ -183,7 +183,7 @@ export type StockAsset = {
 export type Overlay = {
   id: string;
   project_id: string;
-  type: "hook_title" | "text" | "image" | "gif" | "sticker" | "logo";
+  type: "text" | "image" | "gif" | "sticker" | "logo";
   start_time: number;
   end_time: number;
   text: string | null;

@@ -2,19 +2,16 @@ import { AbsoluteFill, useCurrentFrame } from "remotion";
 import { DEFAULT_FPS } from "@vokk/shared/constants";
 import type { Overlay } from "@vokk/shared";
 
-export function OverlayLayer({ overlays }: { overlays: Overlay[] }) {
+export function OverlayLayer({ overlays, time: sourceTime }: { overlays: Overlay[]; time?: number }) {
   const frame = useCurrentFrame();
-  const time = frame / DEFAULT_FPS;
+  const time = sourceTime ?? frame / DEFAULT_FPS;
 
   return (
     <AbsoluteFill style={{ pointerEvents: "none" }}>
       {overlays
-        .filter((overlay) => {
-          if (overlay.type === "hook_title" && overlay.source === "ai") return false;
-          return time >= overlay.start_time && time <= overlay.end_time;
-        })
+        .filter((overlay) => time >= overlay.start_time && time <= overlay.end_time)
         .map((overlay) => {
-          if (overlay.type !== "hook_title" && overlay.type !== "text") return null;
+          if (overlay.type !== "text") return null;
 
           const accent = String(overlay.style_json.accent ?? "#b6f36b");
           return (

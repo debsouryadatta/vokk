@@ -16,29 +16,6 @@ type SceneDraft = Pick<
 > &
   Partial<Pick<Scene, "visual_filter" | "transition_in" | "transition_out">>;
 
-export async function generateHookTitle(transcript: string) {
-  const key = env("OPENAI_API_KEY");
-  if (!key || !transcript.trim()) return null;
-
-  const output = await callResponses({
-    model: "gpt-5.4",
-    reasoning: { effort: "low" },
-    input: [
-      {
-        role: "system",
-        content:
-          "You write punchy but clear hook titles for technical explainer Shorts. Return only one title, no quotes."
-      },
-      {
-        role: "user",
-        content: `Transcript start:\n${transcript.slice(0, 1800)}`
-      }
-    ]
-  });
-
-  return output?.replace(/^["']|["']$/g, "").trim().slice(0, 90) || null;
-}
-
 export async function segmentScenesWithOpenAI(words: CaptionWord[]) {
   const key = env("OPENAI_API_KEY");
   if (!key || words.length === 0) return null;

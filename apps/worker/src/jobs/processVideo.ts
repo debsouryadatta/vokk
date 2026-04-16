@@ -8,8 +8,10 @@ import {
 } from "@vokk/shared/server/ffmpeg";
 import { transcribeWithAssemblyAI } from "@vokk/shared/server/assemblyai";
 import { createDraftLayers } from "@vokk/shared/server/autoEdit";
+import { musicVolumeForPreset, pickAutoMusicTrack } from "@vokk/shared/server/autoMusic";
 import {
   getCaptionStyles,
+  getMusicTracks,
   getProject,
   replaceCaptions,
   replaceCuts,
@@ -17,6 +19,7 @@ import {
   replaceScenes,
   replaceTranscript,
   replaceZooms,
+  updateProjectMusic,
   updateProjectDuration,
   updateProjectStatus
 } from "@vokk/shared/server/db";
@@ -69,6 +72,14 @@ export async function processVideoJob(data: ProcessVideoJob) {
   replaceOverlays(project.id, draft.overlays);
   replaceCuts(project.id, draft.cuts);
   replaceZooms(project.id, draft.zooms);
+
+  const musicTrack = pickAutoMusicTrack(refreshedProject, fullText, getMusicTracks());
+  if (musicTrack) {
+    updateProjectMusic(project.id, {
+      bgMusicPath: musicTrack.local_path,
+      bgMusicVolume: musicVolumeForPreset(refreshedProject)
+    });
+  }
 
   updateProjectStatus(project.id, "ready");
 }

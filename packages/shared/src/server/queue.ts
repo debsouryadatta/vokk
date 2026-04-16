@@ -1,8 +1,10 @@
-import { Queue } from "bullmq";
+import { Queue, type Job } from "bullmq";
 import IORedis from "ioredis";
 import { QUEUE_NAME } from "../constants";
 import type { ProcessVideoJob, RenderExportJob } from "../types";
 import { env } from "./env";
+
+const PENDING_RENDER_EXPORT_STATES = ["waiting", "active", "delayed", "prioritized", "waiting-children"] as const;
 
 let connection: IORedis | null = null;
 let queue: Queue | null = null;
@@ -36,8 +38,38 @@ export function enqueueProcessVideo(projectId: string) {
   });
 }
 
-export function enqueueRenderExport(projectId: string) {
-  return getJobQueue().add("render_export", { projectId } satisfies RenderExportJob, {
+export async function getPendingRenderExportJobs(projectId: string) {
+  const jobs = await getJobQueue().getJobs([...PENDING_RENDER_EXPORT_STATES], 0, 1000, false);
+  const matches: Array<{ id: string | undefined; state: string }> = [];
+
+  for (const job of jobs) {
+    if (!isRenderExportForProject(job, projectId)) continue;
+    matches.push({
+      id: job.id,
+      state: await job.getState()
+    });
+  }
+
+  return matches;
+}
+
+export async function getWorkerCount() {
+  return (await getJobQueue().getWorkers()).length;
+}
+
+export async function enqueueRenderExport(projectId: string) {
+  const existingJobs = await getPendingRenderExportJobs(projectId);
+  if (existingJobs.length > 0) {
+    return { alreadyQueued: true, job: null, existingJobs };
+  }
+
+  const job = await getJobQueue().add("render_export", { projectId } satisfies RenderExportJob, {
     jobId: `render_export-${projectId}-${Date.now()}`
   });
+
+  return { alreadyQueued: false, job, existingJobs: [] };
+}
+
+function isRenderExportForProject(job: Job, projectId: string) {
+  return job.name === "render_export" && job.data?.projectId === projectId;
 }

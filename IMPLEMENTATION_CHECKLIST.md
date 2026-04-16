@@ -30,7 +30,7 @@ Status key:
 - [x] Scene list from generated draft layers
 - [x] Suggested silence cuts list
 - [x] Local music library scan from bundled `data/music`
-- [x] Remotion preview player with captions, hook overlay, safe guides, and zoom keyframes
+- [x] Remotion preview player with captions, safe guides, and zoom keyframes
 - [x] Local media streaming API with byte-range support
 - [x] Export API and worker `render_export` job
 - [x] Remotion-first local export
@@ -102,13 +102,12 @@ Status key:
 
 ## Phase 2 Remaining: Auto Edit, Scenes, And B-Roll
 
-- [~] AI hook title adapter (adapter exists; draft integration/editor still missing)
 - [x] AI scene segmentation adapter
 - [x] Auto zoom keyframe generation scaffold
-- [ ] Auto-edit regeneration endpoint
+- [x] Auto-edit regeneration endpoint
 - [ ] Regenerate all layers
+- [x] Multi-select regenerate selected layers
 - [x] Regenerate only B-roll
-- [ ] Regenerate only hook
 - [ ] Regenerate only zooms
 - [x] Draft checklist B-roll coverage warnings with real assets
 - [x] Pexels Videos API adapter
@@ -124,8 +123,6 @@ Status key:
 - [~] Saved assets table UI (database table exists; UI still missing)
 - [ ] Manual B-roll insertion between scenes
 - [~] B-roll edit controls: timing, zoom, and transition done; layout/position still scaffold-only
-- [ ] Hook title editor
-- [~] Hook title style controls (overlay style schema/render path exists; controls still missing)
 - [x] Transition keyframes in Remotion
 
 ## Phase 3 Remaining: Audio And Music
@@ -194,5 +191,5 @@ Status key:
 - [x] Current SQLite path: `data/vokk.db`
 - [x] Real-world test with an actual talking-head clip
 - [ ] Confirm AssemblyAI model/options after first real transcript quality check
-- [ ] Confirm OpenAI hook/scene output quality after first real transcript quality check
+- [ ] Confirm OpenAI scene output quality after first real transcript quality check
 - [ ] Confirm Remotion export speed on a 2-3 minute clip

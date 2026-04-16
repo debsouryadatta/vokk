@@ -151,7 +151,7 @@ export function getScenes(projectId: string) {
 
 export function getOverlays(projectId: string) {
   return getDb()
-    .prepare("SELECT * FROM overlays WHERE project_id = ? ORDER BY start_time ASC")
+    .prepare("SELECT * FROM overlays WHERE project_id = ? AND type IN ('text', 'image', 'gif', 'sticker', 'logo') ORDER BY start_time ASC")
     .all(projectId)
     .map(mapOverlay);
 }
@@ -161,6 +161,57 @@ export function getCuts(projectId: string) {
     .prepare("SELECT * FROM cuts WHERE project_id = ? ORDER BY start_time ASC")
     .all(projectId)
     .map(mapCut);
+}
+
+export function createManualCut(projectId: string, input: { startTime: number; endTime: number }) {
+  const project = getProject(projectId);
+  if (!project) return null;
+
+  const cut: Cut = {
+    id: randomUUID(),
+    project_id: projectId,
+    start_time: input.startTime,
+    end_time: input.endTime,
+    reason: "manual",
+    transcript_excerpt: "Manual trim",
+    is_applied: true,
+    source: "user"
+  };
+
+  getDb()
+    .prepare(
+      `INSERT INTO cuts (
+        id, project_id, start_time, end_time, reason, transcript_excerpt, is_applied, source
+      ) VALUES (
+        @id, @project_id, @start_time, @end_time, @reason, @transcript_excerpt, @is_applied, @source
+      )`
+    )
+    .run({ ...cut, is_applied: 1 });
+
+  markProjectDraftChanged(projectId);
+  return cut;
+}
+
+export function updateCutApplied(projectId: string, cutId: string, isApplied: boolean) {
+  const result = getDb()
+    .prepare("UPDATE cuts SET is_applied = ? WHERE project_id = ? AND id = ?")
+    .run(isApplied ? 1 : 0, projectId, cutId);
+
+  if (result.changes === 0) return null;
+
+  markProjectDraftChanged(projectId);
+  return getCuts(projectId).find((cut) => cut.id === cutId) ?? null;
+}
+
+export function deleteCut(projectId: string, cutId: string) {
+  const result = getDb()
+    .prepare("DELETE FROM cuts WHERE project_id = ? AND id = ?")
+    .run(projectId, cutId);
+
+  if (result.changes === 0) return false;
+
+  markProjectDraftChanged(projectId);
+  return true;
 }
 
 export function getZooms(projectId: string) {

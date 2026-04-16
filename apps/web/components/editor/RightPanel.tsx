@@ -1,27 +1,28 @@
 "use client";
 
 import { Player } from "@remotion/player";
-import { Download, ExternalLink, Play, RotateCcw } from "lucide-react";
+import { ExternalLink, ImageIcon, Play, RotateCcw } from "lucide-react";
+import { getEditedDuration } from "@vokk/shared";
 import type { CaptionStyle, ExportPresetId, ProjectBundle } from "@vokk/shared";
 import { DEFAULT_FPS, EXPORT_PRESETS } from "@vokk/shared/constants";
+import { exportDownloadFileName } from "@/lib/download";
 import { formatDuration } from "@/lib/format";
 import { VideoComposition } from "@/components/remotion/VideoComposition";
 
 export function RightPanel({
   bundle,
   captionStyle,
-  onExport,
   onExportPresetChange,
   onCaptionPositionChange
 }: {
   bundle: ProjectBundle;
   captionStyle?: CaptionStyle;
-  onExport: () => void;
   onExportPresetChange: (presetId: ExportPresetId) => void;
   onCaptionPositionChange: (patch: { captionPositionXPct: number; captionPositionPct: number }) => void;
 }) {
   const selectedPreset = EXPORT_PRESETS.find((preset) => preset.id === bundle.project.export_preset) ?? EXPORT_PRESETS[0];
-  const durationInFrames = Math.max(1, Math.ceil((bundle.project.duration_seconds || 12) * DEFAULT_FPS));
+  const editedDuration = getEditedDuration(bundle.project.duration_seconds || 12, bundle.cuts);
+  const durationInFrames = Math.max(1, Math.ceil(editedDuration * DEFAULT_FPS));
   const style = captionStyle ?? bundle.captionStyles[0];
   const captionX = Math.round(bundle.project.caption_position_x_pct ?? 50);
   const captionY = Math.round(bundle.project.caption_position_pct ?? 55);
@@ -31,19 +32,15 @@ export function RightPanel({
       <div className="preview-header">
         <div>
           <h2>Preview</h2>
-          <span>{formatDuration(bundle.project.duration_seconds)}</span>
+          <span>{formatDuration(editedDuration)}</span>
         </div>
         <div className="preview-actions">
           {bundle.exportUrl ? (
-            <a className="tool-button" href={bundle.exportUrl}>
+            <a className="tool-button" href={bundle.exportUrl} download={exportDownloadFileName(bundle.project.title)}>
               <ExternalLink size={16} />
               Final MP4
             </a>
           ) : null}
-          <button className="tool-button" type="button" onClick={onExport}>
-            <Download size={16} />
-            Render
-          </button>
         </div>
       </div>
 
@@ -60,6 +57,7 @@ export function RightPanel({
                 captionStyle: style,
                 overlays: bundle.overlays,
                 scenes: bundle.scenes,
+                cuts: bundle.cuts,
                 zooms: bundle.zooms
               }}
               durationInFrames={durationInFrames}
@@ -150,6 +148,16 @@ export function RightPanel({
               <RotateCcw size={14} />
               Reset
             </button>
+          </div>
+
+          <div className="thumbnail-strip">
+            <div className="caption-position-summary">
+              <strong>Export thumbnail</strong>
+              <span>{bundle.thumbnailUrl ? "Selected frame" : "No frame selected"}</span>
+            </div>
+            <div className="thumbnail-preview">
+              {bundle.thumbnailUrl ? <img src={bundle.thumbnailUrl} alt="" /> : <ImageIcon size={22} />}
+            </div>
           </div>
         </aside>
       </div>

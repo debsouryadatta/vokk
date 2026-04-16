@@ -6,14 +6,15 @@ import type { CaptionChunk, CaptionStyle } from "@vokk/shared";
 type Props = {
   captions: CaptionChunk[];
   styleConfig: CaptionStyle;
+  time?: number;
   positionXPct: number;
   positionPct: number;
   fontSize: number;
 };
 
-export function CaptionOverlay({ captions, styleConfig, positionXPct, positionPct, fontSize }: Props) {
+export function CaptionOverlay({ captions, styleConfig, time: sourceTime, positionXPct, positionPct, fontSize }: Props) {
   const frame = useCurrentFrame();
-  const time = frame / DEFAULT_FPS;
+  const time = sourceTime ?? frame / DEFAULT_FPS;
   const active = captions.find((caption) => caption.is_visible && time >= caption.start_time && time <= caption.end_time);
 
   if (!active) return null;

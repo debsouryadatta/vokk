@@ -1,7 +1,15 @@
-import type { DraftRegenerateTarget, ProjectBundle } from "./types";
+import type { DraftRegenerateTarget, ProjectBundle, SceneTransition } from "./types";
 
-export type DraftReviewCategory = "broll" | "captions" | "hook" | "dead_air";
-export type DraftReviewSeverity = "warning" | "danger";
+export type DraftReviewCategory =
+  | "broll"
+  | "captions"
+  | "scenes"
+  | "transitions"
+  | "music"
+  | "pacing"
+  | "dead_air"
+  | "thumbnail";
+export type DraftReviewSeverity = "info" | "warning" | "danger";
 
 export type DraftReviewIssue = {
   id: string;
@@ -21,25 +29,123 @@ export type DraftReview = {
     brollCoverage: number;
     lowConfidenceCaptions: number;
     longDeadAirCuts: number;
-    hookReady: boolean;
+    transitionCoverage: number;
+    manualSceneEdits: number;
+    musicReady: boolean;
+    thumbnailReady: boolean;
   };
 };
 
 export function reviewDraft(bundle: ProjectBundle): DraftReview {
   const issues: DraftReviewIssue[] = [];
+  const isProcessing = bundle.project.status === "uploading" || bundle.project.status === "processing";
+  const duration =
+    bundle.project.duration_seconds ??
+    bundle.scenes.reduce((max, scene) => Math.max(max, scene.end_time), 0);
   const brollCoverage = getBrollCoverage(bundle);
   const missingRecommendedBroll = bundle.scenes.filter((scene) => scene.needs_broll && !scene.broll_asset_path);
   const weakBroll = bundle.scenes.filter(
     (scene) => scene.broll_asset_path && scene.ai_confidence !== null && scene.ai_confidence < 0.48
   );
+  const boundaryTransitions = bundle.scenes
+    .map((scene, index) => ({ scene, transition: getBoundaryTransition(bundle.scenes, index) }))
+    .filter(({ scene }) => scene.scene_index > 0);
+  const nonCutTransitions = boundaryTransitions.filter(({ transition }) => transition !== "cut");
+  const trendTransitions = nonCutTransitions.filter(({ transition }) => isTrendTransition(transition));
+  const transitionCoverage = boundaryTransitions.length
+    ? Math.round((nonCutTransitions.length / boundaryTransitions.length) * 100)
+    : 0;
+  const manualSceneEdits = bundle.scenes.filter((scene) => scene.source === "user").length;
 
-  if (bundle.scenes.length > 1 && brollCoverage < 18) {
+  if (!isProcessing && bundle.captions.length === 0) {
+    issues.push({
+      id: "captions-missing",
+      category: "captions",
+      severity: "danger",
+      title: "Captions were not generated",
+      detail: "The draft needs caption chunks before it can be reviewed or exported cleanly.",
+      actionTarget: "captions"
+    });
+  }
+
+  if (!isProcessing && bundle.scenes.length === 0) {
+    issues.push({
+      id: "scenes-missing",
+      category: "scenes",
+      severity: "danger",
+      title: "AI scene map is missing",
+      detail: "The reviewer cannot verify B-roll, transitions, or pacing without scenes.",
+      actionTarget: "pacing"
+    });
+  } else if (duration >= 20 && bundle.scenes.length <= 1) {
+    issues.push({
+      id: "scenes-too-coarse",
+      category: "scenes",
+      severity: "danger",
+      title: "AI scene map is too coarse",
+      detail: "The whole reel is treated as one segment, so B-roll and transitions have nowhere to land.",
+      actionTarget: "pacing"
+    });
+  }
+
+  const longScenes = bundle.scenes.filter((scene) => scene.end_time - scene.start_time > maxSceneLength(bundle));
+  if (longScenes.length > 0) {
+    issues.push({
+      id: "scenes-run-long",
+      category: "scenes",
+      severity: longScenes.length >= 2 ? "danger" : "warning",
+      title: "Scene pacing runs long",
+      detail: `${longScenes.length} AI segment${longScenes.length === 1 ? "" : "s"} may need tighter beats before visuals are chosen.`,
+      start_time: longScenes[0]?.start_time,
+      actionTarget: "pacing"
+    });
+  }
+
+  const expectedTransitions = getExpectedTransitionCount(bundle, boundaryTransitions.length);
+  if (boundaryTransitions.length >= 2 && nonCutTransitions.length < expectedTransitions) {
+    issues.push({
+      id: "transitions-too-plain",
+      category: "transitions",
+      severity: bundle.project.auto_edit_preset === "hype_launch" ? "danger" : "warning",
+      title: "AI transitions are too plain",
+      detail: `${nonCutTransitions.length}/${boundaryTransitions.length} scene boundaries use motion. Regenerate pacing to let AI pick stronger transitions.`,
+      actionTarget: "pacing"
+    });
+  }
+
+  if (
+    bundle.project.auto_edit_preset !== "minimal_podcast" &&
+    nonCutTransitions.length > 0 &&
+    trendTransitions.length === 0
+  ) {
+    issues.push({
+      id: "transitions-not-trend-forward",
+      category: "transitions",
+      severity: "warning",
+      title: "No trend transition selected",
+      detail: "The edit has transitions, but none use Fire Burn, glitch, speed ramp, RGB split, or liquid warp.",
+      start_time: nonCutTransitions[0]?.scene.start_time,
+      actionTarget: "pacing"
+    });
+  }
+
+  if (manualSceneEdits > 0) {
+    issues.push({
+      id: "manual-scene-edits-present",
+      category: "transitions",
+      severity: "info",
+      title: "Manual scene choices detected",
+      detail: `${manualSceneEdits} scene${manualSceneEdits === 1 ? "" : "s"} include user changes. Regeneration will preserve only layers you do not replace.`
+    });
+  }
+
+  if (bundle.scenes.length > 1 && brollCoverage < getTargetBrollCoverage(bundle)) {
     issues.push({
       id: "broll-low-coverage",
       category: "broll",
       severity: "warning",
       title: "Weak B-roll coverage",
-      detail: `Only ${brollCoverage}% of the cut has supporting visuals.`,
+      detail: `Only ${brollCoverage}% of the cut has supporting visuals for this preset.`,
       actionTarget: "broll"
     });
   }
@@ -81,43 +187,51 @@ export function reviewDraft(bundle: ProjectBundle): DraftReview {
     });
   }
 
-  const hookOverlay = bundle.overlays.find((overlay) => overlay.type === "hook_title" && overlay.text?.trim());
-  const firstVisibleCaption = bundle.captions.find((caption) => caption.is_visible);
-  if (!hookOverlay && bundle.project.status !== "uploading" && bundle.project.status !== "processing") {
+  if (bundle.musicTracks.length > 0 && !bundle.project.bg_music_path && !isProcessing) {
     issues.push({
-      id: "hook-missing",
-      category: "hook",
+      id: "music-missing",
+      category: "music",
       severity: "warning",
-      title: "Hook title is missing",
-      detail: "The opening has no generated title layer.",
-      actionTarget: "hook"
+      title: "Background music is not selected",
+      detail: "The AI reviewer expects a low-volume music bed for a finished reel.",
+      actionTarget: "music"
     });
-  } else if (hookOverlay && hookOverlay.start_time > 0.65) {
+  } else if (bundle.project.bg_music_path && !bundle.musicTracks.some((track) => track.local_path === bundle.project.bg_music_path)) {
     issues.push({
-      id: "hook-starts-late",
-      category: "hook",
+      id: "music-track-not-found",
+      category: "music",
       severity: "warning",
-      title: "Hook timing starts late",
-      detail: `The hook enters at ${hookOverlay.start_time.toFixed(1)}s instead of the opening beat.`,
-      start_time: hookOverlay.start_time,
-      actionTarget: "hook"
+      title: "Selected music is unavailable",
+      detail: "The project points to a track that is not in the local music library.",
+      actionTarget: "music"
     });
-  } else if (hookOverlay && hookOverlay.end_time - hookOverlay.start_time > 4.2) {
+  } else if (bundle.project.bg_music_path && bundle.project.bg_music_volume > 0.22) {
     issues.push({
-      id: "hook-runs-long",
-      category: "hook",
+      id: "music-volume-high",
+      category: "music",
       severity: "warning",
-      title: "Hook stays up too long",
-      detail: "The title may be competing with the first thought.",
-      start_time: hookOverlay.start_time,
-      actionTarget: "hook"
+      title: "Music may overpower the voice",
+      detail: `Background music is at ${Math.round(bundle.project.bg_music_volume * 100)}%.`,
+      actionTarget: "music"
     });
   }
 
+  if (!bundle.thumbnailUrl && !isProcessing) {
+    issues.push({
+      id: "thumbnail-missing",
+      category: "thumbnail",
+      severity: "warning",
+      title: "Export thumbnail is missing",
+      detail: "A selected frame makes the draft feel ready to publish.",
+      actionTarget: "thumbnail"
+    });
+  }
+
+  const firstVisibleCaption = bundle.captions.find((caption) => caption.is_visible);
   if (firstVisibleCaption && firstVisibleCaption.start_time > 1.15) {
     issues.push({
       id: "opening-caption-late",
-      category: "hook",
+      category: "pacing",
       severity: "warning",
       title: "Opening caption starts late",
       detail: `The first caption begins at ${firstVisibleCaption.start_time.toFixed(1)}s.`,
@@ -144,19 +258,27 @@ export function reviewDraft(bundle: ProjectBundle): DraftReview {
     0,
     100 -
       issues.reduce((total, issue) => {
-        return total + (issue.severity === "danger" ? 18 : 10);
+        if (issue.severity === "info") return total;
+        return total + (issue.severity === "danger" ? 18 : 9);
       }, 0)
   );
+  const actionableIssues = issues.filter((issue) => issue.severity !== "info");
 
   return {
     score,
-    summary: issues.length === 0 ? "Ready for a clean review pass" : `${issues.length} review flag${issues.length === 1 ? "" : "s"}`,
+    summary:
+      actionableIssues.length === 0
+        ? "Ready for a clean review pass"
+        : `${actionableIssues.length} fix${actionableIssues.length === 1 ? "" : "es"} recommended`,
     issues,
     metrics: {
       brollCoverage,
       lowConfidenceCaptions: lowConfidenceCaptions.length,
       longDeadAirCuts: longDeadAirCuts.length,
-      hookReady: Boolean(hookOverlay)
+      transitionCoverage,
+      manualSceneEdits,
+      musicReady: Boolean(bundle.project.bg_music_path),
+      thumbnailReady: Boolean(bundle.thumbnailUrl)
     }
   };
 }
@@ -187,4 +309,47 @@ function isLowConfidenceCaption(caption: ProjectBundle["captions"][number]) {
   const average = confidenceValues.reduce((total, confidence) => total + confidence, 0) / confidenceValues.length;
   const lowWordRatio = confidenceValues.filter((confidence) => confidence < 0.62).length / confidenceValues.length;
   return average < 0.72 || lowWordRatio >= 0.25;
+}
+
+function getBoundaryTransition(scenes: ProjectBundle["scenes"], index: number): SceneTransition {
+  const scene = scenes[index];
+  if (!scene || scene.scene_index === 0) return "cut";
+  if (scene.transition_in !== "cut") return scene.transition_in;
+  return scenes[index - 1]?.transition_out ?? "cut";
+}
+
+function getExpectedTransitionCount(bundle: ProjectBundle, boundaryCount: number) {
+  if (boundaryCount <= 0) return 0;
+  if (bundle.project.auto_edit_preset === "minimal_podcast") {
+    return boundaryCount >= 4 ? 1 : 0;
+  }
+  if (bundle.project.auto_edit_preset === "hype_launch") {
+    return Math.min(boundaryCount, Math.max(2, Math.ceil(boundaryCount * 0.55)));
+  }
+  return Math.min(boundaryCount, Math.max(1, Math.ceil(boundaryCount * 0.34)));
+}
+
+function getTargetBrollCoverage(bundle: ProjectBundle) {
+  if (bundle.project.auto_edit_preset === "minimal_podcast") return 12;
+  if (bundle.project.auto_edit_preset === "hype_launch") return 30;
+  return 22;
+}
+
+function maxSceneLength(bundle: ProjectBundle) {
+  if (bundle.project.auto_edit_preset === "minimal_podcast") return 12;
+  if (bundle.project.auto_edit_preset === "hype_launch") return 7;
+  return 9;
+}
+
+function isTrendTransition(transition: SceneTransition) {
+  return (
+    transition === "burn" ||
+    transition === "glitch" ||
+    transition === "speed_ramp" ||
+    transition === "rgb_split" ||
+    transition === "datamosh" ||
+    transition === "liquid_warp" ||
+    transition === "whip" ||
+    transition === "snap_zoom"
+  );
 }

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { NextResponse } from "next/server";
 import { getMusicTrack, getProject, getScenes } from "@vokk/shared/server/db";
 import { projectPaths } from "@vokk/shared/server/files";
+import { contentDispositionAttachment, exportDownloadFileName } from "@/lib/download";
 
 export const runtime = "nodejs";
 
@@ -49,11 +50,14 @@ async function handleMediaRequest(
   const stat = fs.statSync(filePath);
   const contentType = contentTypeFor(filePath, asset);
   const range = request.headers.get("range");
-  const baseHeaders = {
+  const baseHeaders: Record<string, string> = {
     "Accept-Ranges": asset === "waveform" ? "none" : "bytes",
     "Content-Type": contentType,
     "Cache-Control": "no-store"
   };
+  if (asset === "export") {
+    baseHeaders["Content-Disposition"] = contentDispositionAttachment(exportDownloadFileName(project.title));
+  }
 
   if (range && asset !== "waveform") {
     const byteRange = parseByteRange(range, stat.size);

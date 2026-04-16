@@ -2,12 +2,14 @@
 
 import { Scissors, StepBack, StepForward, ZoomIn } from "lucide-react";
 import type { CSSProperties } from "react";
+import { getEditedDuration } from "@vokk/shared";
 import type { ProjectBundle, SceneTransition } from "@vokk/shared";
 import { SCENE_TRANSITIONS, SCENE_VISUAL_FILTERS } from "@vokk/shared/constants";
 import { formatDuration, formatTime } from "@/lib/format";
 
 export function Timeline({ bundle }: { bundle: ProjectBundle }) {
   const duration = bundle.project.duration_seconds ?? 0;
+  const editedDuration = getEditedDuration(duration, bundle.cuts);
   const markers = Array.from({ length: Math.min(Math.ceil(duration / 5) + 1, 24) }, (_, index) => index * 5);
   const sceneTransitions = bundle.scenes
     .map((scene, index) => ({ scene, transition: getBoundaryTransition(bundle.scenes, index) }))
@@ -19,7 +21,7 @@ export function Timeline({ bundle }: { bundle: ProjectBundle }) {
         <div className="timeline-info">
           <strong>Edit map</strong>
           <span>
-            {formatDuration(duration)} · {bundle.scenes.length} scenes · {sceneTransitions.length} transitions
+            {formatDuration(editedDuration)} export · {bundle.scenes.length} scenes · {sceneTransitions.length} transitions
           </span>
         </div>
         <div className="timeline-tools">
@@ -86,7 +88,7 @@ export function Timeline({ bundle }: { bundle: ProjectBundle }) {
         </div>
         {bundle.cuts.map((cut) => (
           <i
-            className="cut-marker"
+            className={`cut-marker ${cut.is_applied ? "is-applied" : ""}`}
             key={cut.id}
             style={{
               left: duration ? `${(cut.start_time / duration) * 100}%` : "0%",

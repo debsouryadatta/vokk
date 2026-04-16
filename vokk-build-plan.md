@@ -6,7 +6,7 @@
 
 ## Overview
 
-VOKK is a personal, locally-run AI video editor for vertical short-form content (9:16, max 2–3 min). You record a talking-head video explaining a technical concept, drop it into VOKK, and it auto-generates a polished first draft: synced captions, a hook title, AI-placed B-rolls/images/GIFs from Pexels or your own files, zooms, transitions, and later local-folder background music/sound effects — all editable from a two-panel UI before exporting to MP4.
+VOKK is a personal, locally-run AI video editor for vertical short-form content (9:16, max 2–3 min). You record a talking-head video explaining a technical concept, drop it into VOKK, and it auto-generates a polished first draft: synced captions, AI-placed B-rolls/images/GIFs from Pexels or your own files, zooms, transitions, and later local-folder background music/sound effects — all editable from a two-panel UI before exporting to MP4.
 
 **No cloud infra needed.** Everything — files, database, job queue, workers — runs on your Mac. No auth, no payments, no S3.
 
@@ -16,7 +16,7 @@ VOKK is a personal, locally-run AI video editor for vertical short-form content 
 
 ## Submagic Benchmark & VOKK Direction
 
-**Web-checked April 16, 2026:** Submagic's current flow is upload/link → AI edit → customize → export/publish. Their public site and help docs emphasize auto captions, silence removal, B-rolls, key moment detection, caption templates, hook titles, clean audio, music, images/GIFs, transitions, zooms, text-based trimming, brand kits, and export presets.
+**Web-checked April 16, 2026:** Submagic's current flow is upload/link → AI edit → customize → export/publish. Their public site and help docs emphasize auto captions, silence removal, B-rolls, key moment detection, caption templates, clean audio, music, images/GIFs, transitions, zooms, text-based trimming, brand kits, and export presets.
 
 Sources:
 - Submagic homepage: https://www.submagic.co/
@@ -29,7 +29,7 @@ What VOKK should copy:
 - **One-click draft:** after upload, create a watchable first edit automatically.
 - **Caption-first editing:** captions are the main editing surface, with word highlights, emojis, line breaks, and style templates.
 - **Contextual B-roll:** transcript-aware B-roll/image/GIF placement with easy swap, timing, transition, and layout controls.
-- **Engagement polish:** hook title, zooms, transitions, music, and sound effects should be optional but easy.
+- **Engagement polish:** zooms, transitions, music, and sound effects should be optional but easy.
 - **Text-based trimming:** remove sentences, words, silences, and bad takes without forcing timeline editing first.
 - **Export presets:** TikTok/Reels/Shorts-friendly aspect ratio and quality presets.
 
@@ -70,7 +70,6 @@ Sources:
 |---|---|---|
 | Scene segmentation from transcript | **gpt-5.4-mini** | Better judgment for scene boundaries and B-roll intent while staying fast/cost-aware |
 | B-roll keyword generation per scene | **gpt-5.4-nano** | Simple structured extraction/ranking where latency and cost matter most |
-| AI Hook Title generation | **gpt-5.4** | Creative, nuanced copywriting where quality matters more than token cost |
 | Remove bad takes detection | **gpt-5.4-mini** | Needs enough judgment to distinguish repeats/stumbles from intentional phrasing |
 | AI Thumbnail — frame description | **gpt-5.4** (vision) | Best-quality visual judgment for choosing the strongest face/frame/title fit |
 | AI-generated thumbnail image | **gpt-image-1.5** | Latest higher-quality image generation model; use `gpt-image-1-mini` for drafts |
@@ -93,7 +92,7 @@ Sources:
 │  ─ Auto Edit checklist   │  ─ Live video preview    │
 │  ─ Captions / Scenes     │  ─ 9:16 vertical frame   │
 │  ─ B-roll asset picker   │  ─ Play / Seek controls  │
-│  ─ Hook / Audio / Brand  │  ─ Export preset toggle  │
+│  ─ Audio / Brand         │  ─ Export preset toggle  │
 │  ─ AI Tools panel        │  ─ Export button         │
 └──────────────────────────┴──────────────────────────┘
          Bottom: transcript-aware waveform timeline with scrubber
@@ -107,7 +106,7 @@ Top bar:
 - "Open in Finder" after export
 
 Left panel tabs:
-- **Draft**: readiness checklist, hook title, missing B-roll warnings, export quality checks
+- **Draft**: readiness checklist, missing B-roll warnings, caption confidence, pacing warnings, export quality checks
 - **Captions**: caption text, word highlights, emojis, line breaks, caption template
 - **Scenes**: scene cards, B-roll/media per scene, transitions, zooms
 - **Trim**: text-based deletion + waveform cuts
@@ -122,14 +121,13 @@ This is the target "Submagic-like" experience for VOKK:
 
 1. Drop in a talking-head explainer video.
 2. Choose a style preset and keep the default auto-edit toggles on.
-3. Worker transcribes, chunks captions, detects silences/bad takes, segments scenes, creates a hook title, searches Pexels B-roll, adds zooms/transitions, optionally assigns local music if files exist, and prepares a draft.
-4. Editor opens on the Draft tab with a playable result and a short checklist: captions ready, hook ready, B-roll coverage %, silence cuts available, optional music status, export preset selected.
-5. User tweaks only what feels wrong: caption words, B-roll choice, hook title, music volume, trim cuts.
+3. Worker transcribes, chunks captions, detects silences/bad takes, segments scenes, searches Pexels B-roll, adds zooms/transitions, optionally assigns local music if files exist, and prepares a draft.
+4. Editor opens on the Draft tab with a playable result and a short checklist: captions ready, B-roll coverage %, silence cuts available, optional music status, export preset selected.
+5. User tweaks only what feels wrong: caption words, B-roll choice, music volume, trim cuts.
 6. Export a platform-ready MP4 locally.
 
 Default auto-edit toggles:
 - AI Captions: on
-- Hook Title: on
 - Auto B-rolls: on
 - Auto Zooms: on, conservative
 - Transitions: on, subtle
@@ -237,11 +235,11 @@ User selects style from a grid picker — live preview updates immediately.
 ## Phase 2 — Scenes & B-Roll Engine
 
 ### 2.0 AI Auto Edit Draft
-- "Auto Edit" creates or regenerates these layers independently: captions, hook title, scene segmentation, B-rolls, zooms, transitions, and later optional local music/SFX cues
+- "Auto Edit" creates or regenerates these layers independently: captions, scene segmentation, B-rolls, zooms, transitions, and later optional local music/SFX cues
 - Store the auto-edit result as editable draft layers, not as a baked video
 - Each generated layer has `source = ai` so user changes can be preserved when regenerating other layers
 - Draft checklist shows B-roll coverage %, caption confidence warnings, detected silences, detected bad takes, and export readiness
-- Regeneration options: "Regenerate all", "Only B-roll", "Only hook", "Only zooms"; add "Only music" later after local music support exists
+- Regeneration options: multi-select any combination of captions, B-roll, pacing/zooms, music, and thumbnail, then regenerate only those selected layers
 
 ### 2.1 AI Scene Segmentation
 - Send full transcript to **gpt-5.4-mini** with prompt:
@@ -307,14 +305,7 @@ Right-click any scene B-roll thumbnail:
 - Opens asset picker to insert B-roll at that exact timestamp
 - Duration = selectable (match scene length or custom)
 
-### 2.6 Hook Title & Intro Overlay
-- Generate 3 hook title options from the transcript, especially the first 10–20 seconds
-- Default overlay duration: 2.5–4 seconds at the beginning of the video
-- User can edit text, font, color, position, animation, and duration
-- Store hook title as a generic overlay so it can be rendered, hidden, duplicated, or replaced later
-- Use **gpt-5.4** because this is visible creative copy and weak hooks make the whole edit feel worse
-
-### 2.7 Auto Zooms, Transitions & Pacing
+### 2.6 Auto Zooms, Transitions & Pacing
 - Use **gpt-5.4-mini** to find high-emphasis moments from transcript words, pauses, and scene boundaries
 - Conservative default for technical explainers: 3–8 zooms per minute, max 1.08× scale unless user selects a hype preset
 - Auto transitions only between B-roll/media changes, not between every spoken sentence
@@ -391,7 +382,6 @@ Accessed via "AI Tools" button top-right of right panel.
 | Clean Audio | Noise removal + level normalization | FFmpeg `anlmdn` + `loudnorm` filters |
 | Remove Bad Takes | Detect + mark stumbled/repeated phrases | AssemblyAI disfluency + `gpt-5.4-mini` to confirm |
 | AI Auto Zooms | Dynamic zoom on high-energy words | `gpt-5.4-mini` finds key moments → Remotion `scale` keyframes |
-| AI Hook Title | Generate viral intro title overlay | `gpt-5.4` creative |
 | AI Auto Edit | Regenerate selected draft layers | Model router chooses nano/mini/full model per layer |
 
 ---
@@ -447,7 +437,7 @@ Later Phase 6 additions:
 | Transcription | AssemblyAI API | Universal-3 Pro for English accuracy; Universal-2 fallback for broad language coverage |
 | AI (cheap structured tasks) | OpenAI `gpt-5.4-nano` | Caption cleanup, B-roll keywords, later local music mood classification |
 | AI (balanced planning tasks) | OpenAI `gpt-5.4-mini` | Scene split, bad-take confirmation, auto-zoom moment selection |
-| AI (quality tasks) | OpenAI `gpt-5.4` | Hook titles, creative copy, thumbnail frame judgment |
+| AI (quality tasks) | OpenAI `gpt-5.4` | Thumbnail frame judgment and later creative copy tasks |
 | Image generation | OpenAI `gpt-image-1.5` / `gpt-image-1-mini` | Final thumbnail backgrounds / draft thumbnails (Phase 6) |
 | Audio processing | FFmpeg (fluent-ffmpeg) | Trim, audio mix, waveform, silence cuts |
 | Job Queue | BullMQ | Async processing (transcription, B-roll, export) |
@@ -552,11 +542,11 @@ CREATE TABLE scenes (
   source TEXT DEFAULT 'ai'
 );
 
--- Overlays (hook titles, manual text, images, GIFs, stickers, logos)
+-- Overlays (manual text, images, GIFs, stickers, logos)
 CREATE TABLE overlays (
   id TEXT PRIMARY KEY,
   project_id TEXT REFERENCES projects(id),
-  type TEXT,              -- hook_title | text | image | gif | sticker | logo
+  type TEXT,              -- text | image | gif | sticker | logo
   start_time REAL,
   end_time REAL,
   text TEXT,
@@ -662,13 +652,12 @@ Job: process_video
   5. Transcribe (AssemblyAI Universal-3 Pro; Universal-2 fallback) → store in DB
   6. Chunk transcript into captions + emphasis metadata → store in DB
   7. Detect silences and likely bad takes → store suggested cuts
-  8. Generate hook title overlay (`gpt-5.4`) → store overlays
-  9. Segment scenes (`gpt-5.4-mini`) → store in DB
-  10. Generate B-roll queries (`gpt-5.4-nano`) → store scene metadata
-  11. Fetch B-roll/media per scene (Pexels API + custom library fallback) → download + store in DB
-  12. Generate zoom keyframes and transitions (`gpt-5.4-mini`) → store editable layers
-  13. If local music files exist, optionally suggest a BG music track + optional SFX cues → update project
-  14. Set project status = "ready" → trigger UI refresh via SSE
+  8. Segment scenes (`gpt-5.4-mini`) → store in DB
+  9. Generate B-roll queries (`gpt-5.4-nano`) → store scene metadata
+  10. Fetch B-roll/media per scene (Pexels API + custom library fallback) → download + store in DB
+  11. Generate zoom keyframes and transitions (`gpt-5.4-mini`) → store editable layers
+  12. If local music files exist, optionally suggest a BG music track + optional SFX cues → update project
+  13. Set project status = "ready" → trigger UI refresh via SSE
 
 Job: render_export
   1. Load project + captions + scenes + overlays + cuts + zooms + audio from DB
@@ -695,7 +684,7 @@ PATCH  /api/projects/:id/captions/:cid → Update individual caption chunk
 GET    /api/projects/:id/scenes        → Get scene list with B-roll info
 PATCH  /api/projects/:id/scenes/:sid   → Update scene B-roll asset/settings
 POST   /api/projects/:id/broll/auto    → Trigger AI auto B-roll for all scenes
-GET    /api/projects/:id/overlays      → Get hook/text/image/GIF overlays
+GET    /api/projects/:id/overlays      → Get text/image/GIF overlays
 PATCH  /api/projects/:id/overlays/:oid → Update overlay text/style/timing
 GET    /api/projects/:id/cuts          → Get suggested/applied trim cuts
 PATCH  /api/projects/:id/cuts/:cutId   → Apply, restore, or edit a cut
@@ -739,13 +728,12 @@ vokk/
 │       │   │   ├── BrollPicker.tsx       # 3-tab asset picker
 │       │   │   ├── MusicPicker.tsx
 │       │   │   ├── BrandKitPanel.tsx
-│       │   │   ├── HookTitleEditor.tsx
 │       │   │   └── AIToolsPanel.tsx
 │       │   └── remotion/
 │       │       ├── VideoComposition.tsx  # Root Remotion composition
 │       │       ├── CaptionOverlay.tsx    # Word-level karaoke
 │       │       ├── BrollLayer.tsx        # B-roll overlay
-│       │       ├── OverlayLayer.tsx      # Hook titles, stickers, GIFs, logos
+│       │       ├── OverlayLayer.tsx      # Text, stickers, GIFs, logos
 │       │       ├── ZoomLayer.tsx         # Camera keyframes
 │       │       ├── TransitionLayer.tsx
 │       │       ├── MusicLayer.tsx
@@ -812,7 +800,7 @@ REMOTION_CONCURRENCY=4
 | Phase | Features | Priority |
 |---|---|---|
 | **Phase 1** | Project creation → Upload → Transcribe → Captions → Style Picker → Caption Edit → Preview → Export | 🔴 Build first |
-| **Phase 2** | One-click Auto Edit: scene segmentation → hook title → AI B-roll → auto zooms/transitions → draft checklist | 🔴 Core Submagic-like feature |
+| **Phase 2** | One-click Auto Edit: scene segmentation → AI B-roll → auto zooms/transitions → draft checklist | 🔴 Core Submagic-like feature |
 | **Phase 3** | Clean Audio → local music picker later → BG mix/ducking later → SFX cues → Volume control | 🟡 Important polish |
 | **Phase 4** | Text-based trim: Remove Silences, Remove Bad Takes, word/sentence cuts, undo/restore | 🟡 Editing speed |
 | **Phase 5** | Brand Kit, saved assets, advanced B-roll controls, export presets, manual timeline polish | 🟢 Nice to have |

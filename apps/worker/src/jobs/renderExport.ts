@@ -2,7 +2,7 @@ import path from "node:path";
 import { bundle } from "@remotion/bundler";
 import { renderMedia, selectComposition } from "@remotion/renderer";
 import { exportWithFfmpeg } from "@vokk/shared/server/ffmpeg";
-import { getProject, getProjectBundle, updateProjectExport, updateProjectStatus } from "@vokk/shared/server/db";
+import { getCuts, getProject, getProjectBundle, updateProjectExport, updateProjectStatus } from "@vokk/shared/server/db";
 import { env, getRepoRoot } from "@vokk/shared/server/env";
 import { projectPaths } from "@vokk/shared/server/files";
 import type { RenderExportJob } from "@vokk/shared";
@@ -25,7 +25,8 @@ export async function renderExportJob(data: RenderExportJob) {
       paths.exportVideo,
       project.export_preset,
       project.bg_music_path,
-      project.bg_music_volume
+      project.bg_music_volume,
+      getCuts(project.id)
     );
   }
 
@@ -42,7 +43,7 @@ async function renderWithRemotion(projectId: string, outputPath: string) {
     bundleData.captionStyles.find((style) => style.id === bundleData.project.caption_style_id) ??
     bundleData.captionStyles[0];
   const entryPoint = path.join(getRepoRoot(), "apps", "web", "remotion-entry.ts");
-  const serveUrl = await bundle({ entryPoint });
+  const serveUrl = await bundleRemotion(entryPoint);
   const webOrigin = env("VOKK_WEB_ORIGIN", "http://localhost:3000");
   const inputProps = {
     project: bundleData.project,
@@ -53,6 +54,7 @@ async function renderWithRemotion(projectId: string, outputPath: string) {
     captions: bundleData.captions,
     captionStyle,
     overlays: bundleData.overlays,
+    cuts: bundleData.cuts,
     scenes: bundleData.scenes.map((scene) => ({
       ...scene,
       broll_asset_url: scene.broll_asset_url?.startsWith("/")
@@ -75,5 +77,21 @@ async function renderWithRemotion(projectId: string, outputPath: string) {
     outputLocation: outputPath,
     inputProps,
     concurrency: Number(env("REMOTION_CONCURRENCY", "4"))
+  });
+}
+
+async function bundleRemotion(entryPoint: string) {
+  return bundle({
+    entryPoint,
+    webpackOverride: (config) => ({
+      ...config,
+      resolve: {
+        ...config.resolve,
+        alias: {
+          ...config.resolve?.alias,
+          "@": path.join(getRepoRoot(), "apps", "web")
+        }
+      }
+    })
   });
 }

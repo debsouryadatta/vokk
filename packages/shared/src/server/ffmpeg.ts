@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import { promisify } from "node:util";
+import { buildPlaybackSegments, normalizeAppliedCuts } from "../cuts";
 import { EXPORT_PRESETS } from "../constants";
-import type { ExportPresetId } from "../types";
+import type { Cut, ExportPresetId } from "../types";
 import { env } from "./env";
 
 const run = promisify(execFile);
@@ -61,7 +62,8 @@ export async function exportWithFfmpeg(
   outputPath: string,
   presetId: ExportPresetId,
   bgMusicPath: string | null = null,
-  bgMusicVolume = 0.12
+  bgMusicVolume = 0.12,
+  cuts: Cut[] = []
 ) {
   const preset = EXPORT_PRESETS.find((item) => item.id === presetId) ?? EXPORT_PRESETS[0];
   const vf = [
@@ -70,6 +72,13 @@ export async function exportWithFfmpeg(
     "setsar=1",
     "fps=30"
   ].join(",");
+  const inputDuration = await probeDuration(inputPath);
+  const hasAppliedCuts = normalizeAppliedCuts(cuts, inputDuration).length > 0;
+
+  if (hasAppliedCuts) {
+    await exportTrimmedWithFfmpeg(inputPath, outputPath, vf, bgMusicPath, bgMusicVolume, cuts, inputDuration);
+    return;
+  }
 
   if (bgMusicPath && fs.existsSync(bgMusicPath)) {
     await run(ffmpegPath(), [
@@ -133,6 +142,100 @@ export async function exportWithFfmpeg(
     "+faststart",
     outputPath
   ]);
+}
+
+async function exportTrimmedWithFfmpeg(
+  inputPath: string,
+  outputPath: string,
+  videoFilter: string,
+  bgMusicPath: string | null,
+  bgMusicVolume: number,
+  cuts: Cut[],
+  inputDuration: number
+) {
+  const segments = buildPlaybackSegments(inputDuration, cuts);
+  if (segments.length === 0) {
+    throw new Error("No playable video remains after trims.");
+  }
+
+  const segmentFilters = segments.flatMap((segment, index) => [
+    `[0:v]trim=start=${formatFfmpegTime(segment.sourceStart)}:end=${formatFfmpegTime(segment.sourceEnd)},setpts=PTS-STARTPTS,${videoFilter}[v${index}]`,
+    `[0:a]atrim=start=${formatFfmpegTime(segment.sourceStart)}:end=${formatFfmpegTime(segment.sourceEnd)},asetpts=PTS-STARTPTS[a${index}]`
+  ]);
+  const concatInputs = segments.map((_, index) => `[v${index}][a${index}]`).join("");
+  const concatFilter = `${concatInputs}concat=n=${segments.length}:v=1:a=1[vbase][abase]`;
+
+  if (bgMusicPath && fs.existsSync(bgMusicPath)) {
+    await run(ffmpegPath(), [
+      "-y",
+      "-i",
+      inputPath,
+      "-stream_loop",
+      "-1",
+      "-i",
+      bgMusicPath,
+      "-filter_complex",
+      [
+        ...segmentFilters,
+        concatFilter,
+        `[abase]volume=1[a0]`,
+        `[1:a]volume=${Math.min(1, Math.max(0, bgMusicVolume))}[a1]`,
+        "[a0][a1]amix=inputs=2:duration=first:dropout_transition=2[a]"
+      ].join(";"),
+      "-map",
+      "[vbase]",
+      "-map",
+      "[a]",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-crf",
+      "18",
+      "-pix_fmt",
+      "yuv420p",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "192k",
+      "-movflags",
+      "+faststart",
+      "-shortest",
+      outputPath
+    ]);
+    return;
+  }
+
+  await run(ffmpegPath(), [
+    "-y",
+    "-i",
+    inputPath,
+    "-filter_complex",
+    [...segmentFilters, concatFilter].join(";"),
+    "-map",
+    "[vbase]",
+    "-map",
+    "[abase]",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "18",
+    "-pix_fmt",
+    "yuv420p",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "192k",
+    "-movflags",
+    "+faststart",
+    outputPath
+  ]);
+}
+
+function formatFfmpegTime(time: number) {
+  return time.toFixed(3).replace(/\.?0+$/, "");
 }
 
 async function createFallbackWaveform(outputPath: string) {

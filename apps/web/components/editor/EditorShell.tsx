@@ -1,12 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
-import { Bot, Captions, Clapperboard, Music2, Palette, Scissors, Sparkles } from "lucide-react";
-import type { CaptionChunk, CaptionStyle, ExportPresetId, MusicTrack, Project, ProjectBundle, Scene } from "@vokk/shared";
+import { Bot, Captions, Check, Clapperboard, Music2, Palette, RotateCcw, Scissors, Sparkles, Trash2 } from "lucide-react";
+import {
+  getEditedDuration,
+  type Cut,
+  type CaptionChunk,
+  type CaptionStyle,
+  type DraftRegenerateTarget,
+  type ExportPresetId,
+  type MusicTrack,
+  type Project,
+  type ProjectBundle,
+  type Scene
+} from "@vokk/shared";
 import { AUTO_EDIT_PRESETS, EXPORT_PRESETS } from "@vokk/shared/constants";
-import { formatDuration } from "@/lib/format";
+import { formatDuration, formatTime } from "@/lib/format";
 import { APP_BRAND } from "@/lib/brand";
+import { exportDownloadFileName } from "@/lib/download";
 import { CaptionEditor } from "./CaptionEditor";
 import { CaptionStylePicker } from "./CaptionStylePicker";
 import { DraftChecklist } from "./DraftChecklist";
@@ -14,6 +26,13 @@ import { RightPanel } from "./RightPanel";
 import { SceneList } from "./SceneList";
 
 type TabId = "draft" | "captions" | "scenes" | "trim" | "audio" | "brand";
+type ToastTone = "info" | "success" | "error";
+type EditorToast = {
+  id: number;
+  tone: ToastTone;
+  title: string;
+  message?: string;
+};
 
 const tabs: Array<{ id: TabId; label: string; icon: React.ComponentType<{ size?: number }> }> = [
   { id: "draft", label: "Draft", icon: Sparkles },
@@ -43,9 +62,16 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
   const [previewStyleId, setPreviewStyleId] = useState<string | null>(null);
   const [savingCaptionId, setSavingCaptionId] = useState<string | null>(null);
   const [isChoosingBroll, setIsChoosingBroll] = useState(false);
+  const [regeneratingTargets, setRegeneratingTargets] = useState<DraftRegenerateTarget[]>([]);
+  const [trimActionId, setTrimActionId] = useState<string | null>(null);
+  const [trimError, setTrimError] = useState<string | null>(null);
+  const [toast, setToast] = useState<EditorToast | null>(null);
+  const [downloadAfterExport, setDownloadAfterExport] = useState(false);
   const captionPositionSaveTimer = useRef<number | null>(null);
   const musicSaveTimer = useRef<number | null>(null);
   const musicSaveRequestId = useRef(0);
+  const toastTimer = useRef<number | null>(null);
+  const lastDownloadedExportUrl = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
     const response = await fetch(`/api/projects/${bundle.project.id}/status`, { cache: "no-store" });
@@ -68,8 +94,25 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
       if (musicSaveTimer.current) {
         window.clearTimeout(musicSaveTimer.current);
       }
+      if (toastTimer.current) {
+        window.clearTimeout(toastTimer.current);
+      }
     };
   }, []);
+
+  useEffect(() => {
+    if (!downloadAfterExport || bundle.project.status !== "exported" || !bundle.exportUrl) return;
+    if (lastDownloadedExportUrl.current === bundle.exportUrl) return;
+
+    lastDownloadedExportUrl.current = bundle.exportUrl;
+    setDownloadAfterExport(false);
+    downloadExport(bundle.exportUrl, exportDownloadFileName(bundle.project.title));
+    showToast({
+      tone: "success",
+      title: "Export ready",
+      message: "The MP4 download has started."
+    });
+  }, [bundle.exportUrl, bundle.project.status, bundle.project.title, downloadAfterExport]);
 
   const activeStyle = useMemo(() => {
     return (
@@ -84,6 +127,15 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
   const activeAutoEditPreset = useMemo(() => {
     return AUTO_EDIT_PRESETS.find((preset) => preset.id === bundle.project.auto_edit_preset);
   }, [bundle.project.auto_edit_preset]);
+
+  function showToast(nextToast: Omit<EditorToast, "id">) {
+    if (toastTimer.current) {
+      window.clearTimeout(toastTimer.current);
+    }
+
+    setToast({ ...nextToast, id: Date.now() });
+    toastTimer.current = window.setTimeout(() => setToast(null), 4600);
+  }
 
   async function saveCaption(caption: CaptionChunk, patch: { text?: string; is_visible?: boolean }) {
     setSavingCaptionId(caption.id);
@@ -103,7 +155,44 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
   }
 
   async function requestExport() {
-    await fetch(`/api/projects/${bundle.project.id}/export`, { method: "POST" });
+    if (bundle.project.status === "exporting") {
+      showToast({
+        tone: "error",
+        title: "Export already running",
+        message: "VOKK is already handling this MP4. Wait for it to finish before starting another."
+      });
+      return;
+    }
+
+    const response = await fetch(`/api/projects/${bundle.project.id}/export`, { method: "POST" });
+    const json = (await response.json().catch(() => ({}))) as { error?: string };
+
+    if (response.status === 409) {
+      showToast({
+        tone: "error",
+        title: "Export already running",
+        message: json.error ?? "VOKK is already handling this MP4."
+      });
+      await refresh();
+      return;
+    }
+
+    if (!response.ok) {
+      showToast({
+        tone: "error",
+        title: "Export could not start",
+        message: json.error ?? "Check that the worker is running, then try again."
+      });
+      return;
+    }
+
+    lastDownloadedExportUrl.current = null;
+    setDownloadAfterExport(true);
+    showToast({
+      tone: "info",
+      title: "Export started",
+      message: "The MP4 will download automatically when the render finishes."
+    });
     await refresh();
   }
 
@@ -120,6 +209,27 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
       }
     } finally {
       setIsChoosingBroll(false);
+    }
+  }
+
+  async function regenerateDraftLayers(targets: DraftRegenerateTarget[]) {
+    if (targets.length === 0) return;
+    setRegeneratingTargets(targets);
+    try {
+      const response = await fetch(`/api/projects/${bundle.project.id}/regenerate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ targets })
+      });
+
+      if (response.ok) {
+        const json = (await response.json()) as { bundle: ProjectBundle | null };
+        if (json.bundle) setBundle(json.bundle);
+      } else {
+        await refresh();
+      }
+    } finally {
+      setRegeneratingTargets([]);
     }
   }
 
@@ -304,6 +414,54 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
     }
   }
 
+  async function updateCutsRequest(
+    method: "POST" | "PATCH" | "DELETE",
+    body: Record<string, unknown>,
+    actionId: string
+  ) {
+    setTrimActionId(actionId);
+    setTrimError(null);
+
+    try {
+      const response = await fetch(`/api/projects/${bundle.project.id}/cuts`, {
+        method,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const json = (await response.json()) as { cuts?: Cut[]; project?: Project | null; error?: string };
+
+      if (!response.ok || !json.cuts) {
+        setTrimError(json.error ?? "Could not update the cut.");
+        return false;
+      }
+
+      setBundle((current) => ({
+        ...current,
+        cuts: json.cuts ?? current.cuts,
+        project: json.project ?? current.project,
+        exportUrl: null
+      }));
+      return true;
+    } catch {
+      setTrimError("Could not update the cut.");
+      return false;
+    } finally {
+      setTrimActionId(null);
+    }
+  }
+
+  function createCutRange(startTime: number, endTime: number, actionId: string) {
+    return updateCutsRequest("POST", { startTime, endTime }, actionId);
+  }
+
+  function setCutApplied(cutId: string, isApplied: boolean) {
+    return updateCutsRequest("PATCH", { cutId, isApplied }, `${isApplied ? "apply" : "restore"}-${cutId}`);
+  }
+
+  function removeCut(cutId: string) {
+    return updateCutsRequest("DELETE", { cutId }, `delete-${cutId}`);
+  }
+
   return (
     <main className="editor-shell">
       <header className="editor-topbar">
@@ -332,6 +490,13 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
         </div>
       </header>
 
+      {toast ? (
+        <div className={`editor-toast is-${toast.tone}`} role={toast.tone === "error" ? "alert" : "status"} aria-live="polite">
+          <strong>{toast.title}</strong>
+          {toast.message ? <span>{toast.message}</span> : null}
+        </div>
+      ) : null}
+
       <section className="editor-main">
         <aside className="left-panel">
           <nav className="tab-strip" aria-label="Editor sections">
@@ -352,7 +517,13 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
           </nav>
 
           <div className="panel-scroll">
-            {activeTab === "draft" ? <DraftChecklist bundle={bundle} /> : null}
+            {activeTab === "draft" ? (
+              <DraftChecklist
+                bundle={bundle}
+                regeneratingTargets={regeneratingTargets}
+                onRegenerate={regenerateDraftLayers}
+              />
+            ) : null}
             {activeTab === "captions" ? (
               <>
                 <CaptionStylePicker
@@ -380,7 +551,16 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
                 onAutoBroll={autoChooseBroll}
               />
             ) : null}
-            {activeTab === "trim" ? <TrimPanel bundle={bundle} /> : null}
+            {activeTab === "trim" ? (
+              <TrimPanel
+                bundle={bundle}
+                actionId={trimActionId}
+                error={trimError}
+                onCreateCut={createCutRange}
+                onSetCutApplied={setCutApplied}
+                onDeleteCut={removeCut}
+              />
+            ) : null}
             {activeTab === "audio" ? <AudioPanel bundle={bundle} onMusicChange={updateMusicSettings} /> : null}
             {activeTab === "brand" ? <BrandPanel activeStyle={activeStyle} /> : null}
           </div>
@@ -389,7 +569,6 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
         <RightPanel
           bundle={bundle}
           captionStyle={activeStyle}
-          onExport={requestExport}
           onExportPresetChange={selectExportPreset}
           onCaptionPositionChange={updateCaptionPosition}
         />
@@ -408,29 +587,296 @@ function attachBrollUrls(projectId: string, scenes: Scene[]) {
   }));
 }
 
-function TrimPanel({ bundle }: { bundle: ProjectBundle }) {
+function downloadExport(url: string, filename: string) {
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+function TrimPanel({
+  bundle,
+  actionId,
+  error,
+  onCreateCut,
+  onSetCutApplied,
+  onDeleteCut
+}: {
+  bundle: ProjectBundle;
+  actionId: string | null;
+  error: string | null;
+  onCreateCut: (startTime: number, endTime: number, actionId: string) => Promise<boolean>;
+  onSetCutApplied: (cutId: string, isApplied: boolean) => Promise<boolean>;
+  onDeleteCut: (cutId: string) => Promise<boolean>;
+}) {
+  const duration = bundle.project.duration_seconds ?? 0;
+  const editedDuration = getEditedDuration(duration, bundle.cuts);
+  const [startTime, setStartTime] = useState(0);
+  const [endTime, setEndTime] = useState(duration);
+  const trimTrackRef = useRef<HTMLDivElement | null>(null);
+  const appliedCuts = bundle.cuts.filter((cut) => cut.is_applied);
+  const isBusy = Boolean(actionId);
+  const clampedStartTime = clampTrimInput(startTime, duration);
+  const clampedEndTime = clampTrimInput(endTime, duration);
+  const selectedDuration = Math.max(0, clampedEndTime - clampedStartTime);
+  const startPct = duration ? (clampedStartTime / duration) * 100 : 0;
+  const endPct = duration ? (clampedEndTime / duration) * 100 : 0;
+  const canDeleteRange = duration > 0 && selectedDuration >= 0.05 && selectedDuration < duration - 0.05;
+  const canTrimStart = duration > 0 && clampedStartTime >= 0.05;
+  const canTrimEnd = duration > 0 && duration - clampedEndTime >= 0.05;
+
+  useEffect(() => {
+    setStartTime((current) => clampTrimInput(current, duration));
+    setEndTime((current) => {
+      if (current <= 0) return duration;
+      return clampTrimInput(current, duration);
+    });
+  }, [duration]);
+
+  async function addCut(action: string, start: number, end: number) {
+    await onCreateCut(roundTrimTime(start), roundTrimTime(end), action);
+  }
+
+  function startTrimDrag(handle: "start" | "end", event: React.PointerEvent<HTMLElement>) {
+    if (duration <= 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    const fixedBoundary = handle === "start" ? clampedEndTime : clampedStartTime;
+    const updateFromClientX = (clientX: number) => {
+      const nextTime = roundTrimTime(timeFromClientX(clientX, trimTrackRef.current, duration));
+      if (handle === "start") {
+        setStartTime(clampTrimInput(Math.min(nextTime, fixedBoundary - 0.05), duration));
+      } else {
+        setEndTime(clampTrimInput(Math.max(nextTime, fixedBoundary + 0.05), duration));
+      }
+    };
+
+    updateFromClientX(event.clientX);
+
+    const onPointerMove = (moveEvent: PointerEvent) => updateFromClientX(moveEvent.clientX);
+    const onPointerUp = () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+  }
+
+  function nudgeTrimHandle(handle: "start" | "end", event: React.KeyboardEvent<HTMLButtonElement>) {
+    const step = event.shiftKey ? 1 : 0.1;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+
+    event.preventDefault();
+    const direction = event.key === "ArrowLeft" ? -1 : 1;
+    if (handle === "start") {
+      setStartTime((current) =>
+        clampTrimInput(Math.min(clampTrimInput(current + direction * step, duration), clampedEndTime - 0.05), duration)
+      );
+    } else {
+      setEndTime((current) =>
+        clampTrimInput(Math.max(clampTrimInput(current + direction * step, duration), clampedStartTime + 0.05), duration)
+      );
+    }
+  }
+
   return (
-    <section className="tool-section">
-      <div className="section-heading">
-        <h2>Suggested cuts</h2>
-        <span>{bundle.cuts.length}</span>
-      </div>
-      {bundle.cuts.length === 0 ? (
-        <p className="muted-copy">Silence and bad-take suggestions will appear after processing.</p>
-      ) : (
-        <div className="cut-list">
-          {bundle.cuts.map((cut) => (
-            <div className="cut-row" key={cut.id}>
-              <span>{cut.reason.replaceAll("_", " ")}</span>
+    <>
+      <section className="tool-section">
+        <div className="section-heading">
+          <h2>Manual trim</h2>
+          <span>{formatDuration(editedDuration)}</span>
+        </div>
+
+        <div className="trim-editor">
+          <div className="trim-readout">
+            <div>
+              <span>Selection</span>
               <strong>
-                {cut.start_time.toFixed(2)} - {cut.end_time.toFixed(2)}
+                {formatTime(clampedStartTime)} - {formatTime(clampedEndTime)}
               </strong>
             </div>
-          ))}
+            <span>{formatDuration(selectedDuration)}</span>
+          </div>
+
+          <div
+            className="trim-timeline"
+            ref={trimTrackRef}
+            style={trimTimelineStyle(startPct, endPct)}
+            onPointerDown={(event) => {
+              const time = timeFromClientX(event.clientX, trimTrackRef.current, duration);
+              startTrimDrag(Math.abs(time - clampedStartTime) <= Math.abs(time - clampedEndTime) ? "start" : "end", event);
+            }}
+          >
+            {bundle.waveformUrl ? <img src={bundle.waveformUrl} alt="" draggable={false} /> : <div className="trim-waveform-placeholder" />}
+            <div className="trim-dim trim-dim-left" />
+            <div className="trim-dim trim-dim-right" />
+            <div className="trim-window" />
+            {bundle.cuts.map((cut) => (
+              <i
+                className={`trim-cut-band ${cut.is_applied ? "is-applied" : ""}`}
+                key={cut.id}
+                style={trimCutBandStyle(cut, duration)}
+              />
+            ))}
+            <button
+              className="trim-handle trim-handle-start"
+              type="button"
+              aria-label="Move trim start"
+              title="Start"
+              onPointerDown={(event) => startTrimDrag("start", event)}
+              onKeyDown={(event) => nudgeTrimHandle("start", event)}
+            >
+              <span />
+            </button>
+            <button
+              className="trim-handle trim-handle-end"
+              type="button"
+              aria-label="Move trim end"
+              title="End"
+              onPointerDown={(event) => startTrimDrag("end", event)}
+              onKeyDown={(event) => nudgeTrimHandle("end", event)}
+            >
+              <span />
+            </button>
+          </div>
+
+          <div className="trim-time-strip">
+            <span>{formatTime(0)}</span>
+            <span>{formatTime(duration)}</span>
+          </div>
+
+          <div className="trim-actions">
+            <button
+              className="tool-button"
+              type="button"
+              disabled={!canTrimStart || isBusy}
+              onClick={() => addCut("trim-start", 0, clampedStartTime)}
+            >
+              <Scissors size={14} />
+              Trim start
+            </button>
+            <button
+              className="tool-button trim-scissor-button"
+              type="button"
+              disabled={!canDeleteRange || isBusy}
+              onClick={() => addCut("delete-range", clampedStartTime, clampedEndTime)}
+            >
+              <Scissors size={15} />
+              Cut selection
+            </button>
+            <button
+              className="tool-button"
+              type="button"
+              disabled={!canTrimEnd || isBusy}
+              onClick={() => addCut("trim-end", clampedEndTime, duration)}
+            >
+              <Scissors size={14} />
+              Trim end
+            </button>
+          </div>
+
+          <div className="trim-stats">
+            <span>{formatDuration(duration)} source</span>
+            <span>{appliedCuts.length} applied</span>
+          </div>
         </div>
-      )}
-    </section>
+
+        {error ? <p className="form-error">{error}</p> : null}
+      </section>
+
+      <section className="tool-section">
+        <div className="section-heading">
+          <h2>Cuts</h2>
+          <span>{bundle.cuts.length}</span>
+        </div>
+        {bundle.cuts.length === 0 ? (
+          <p className="muted-copy">No cut ranges yet.</p>
+        ) : (
+          <div className="cut-list">
+            {bundle.cuts.map((cut) => {
+              const applyActionId = `${cut.is_applied ? "restore" : "apply"}-${cut.id}`;
+              const deleteActionId = `delete-${cut.id}`;
+              return (
+                <div className={`cut-row ${cut.is_applied ? "is-applied" : ""}`} key={cut.id}>
+                  <div className="cut-copy">
+                    <span>{cut.reason.replaceAll("_", " ")}</span>
+                    <strong>
+                      {formatTime(cut.start_time)} - {formatTime(cut.end_time)}
+                    </strong>
+                    <small>{formatDuration(cut.end_time - cut.start_time)} · {cut.is_applied ? "applied" : "suggested"}</small>
+                  </div>
+                  <div className="cut-row-actions">
+                    <button
+                      className="icon-button"
+                      type="button"
+                      aria-label={cut.is_applied ? "Restore cut range" : "Apply cut range"}
+                      title={cut.is_applied ? "Restore" : "Apply"}
+                      disabled={isBusy}
+                      onClick={() => onSetCutApplied(cut.id, !cut.is_applied)}
+                    >
+                      {actionId === applyActionId ? (
+                        <span className="mini-loader" />
+                      ) : cut.is_applied ? (
+                        <RotateCcw size={15} />
+                      ) : (
+                        <Check size={15} />
+                      )}
+                    </button>
+                    <button
+                      className="icon-button"
+                      type="button"
+                      aria-label="Delete cut"
+                      title="Delete"
+                      disabled={isBusy}
+                      onClick={() => onDeleteCut(cut.id)}
+                    >
+                      {actionId === deleteActionId ? <span className="mini-loader" /> : <Trash2 size={15} />}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </>
   );
+}
+
+function clampTrimInput(value: number, duration: number) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.min(Math.max(0, value), Math.max(0, duration));
+}
+
+function roundTrimTime(value: number) {
+  return Math.round(value * 100) / 100;
+}
+
+function timeFromClientX(clientX: number, element: HTMLElement | null, duration: number) {
+  if (!element || duration <= 0) return 0;
+  const rect = element.getBoundingClientRect();
+  const pct = rect.width ? (clientX - rect.left) / rect.width : 0;
+  return clampTrimInput(pct * duration, duration);
+}
+
+function trimTimelineStyle(startPct: number, endPct: number): CSSProperties {
+  return {
+    "--trim-start": `${startPct}%`,
+    "--trim-end": `${endPct}%`,
+    "--trim-width": `${Math.max(0, endPct - startPct)}%`
+  } as CSSProperties;
+}
+
+function trimCutBandStyle(cut: Cut, duration: number): CSSProperties {
+  return {
+    left: duration ? `${(cut.start_time / duration) * 100}%` : "0%",
+    width: duration ? `${Math.max(((cut.end_time - cut.start_time) / duration) * 100, 1)}%` : "0%"
+  };
 }
 
 function AudioPanel({

@@ -4,6 +4,7 @@ import type { Scene, SceneTransition, SceneVisualFilter } from "@vokk/shared";
 import { SCENE_TRANSITIONS, SCENE_VISUAL_FILTERS } from "@vokk/shared/constants";
 
 const TRANSITION_DURATION_SECONDS = 0.58;
+const SCENE_TIME_EPSILON_SECONDS = 1 / 120;
 
 type ActiveTransition = {
   scene: Scene;
@@ -13,7 +14,26 @@ type ActiveTransition = {
 };
 
 export function getActiveScene(scenes: Scene[], time: number) {
-  return scenes.find((scene) => time >= scene.start_time && time < scene.end_time) ?? null;
+  if (scenes.length === 0) return null;
+
+  const orderedScenes = [...scenes].sort((a, b) => a.scene_index - b.scene_index);
+  const firstScene = orderedScenes[0];
+  const lastScene = orderedScenes[orderedScenes.length - 1];
+  if (!firstScene || !lastScene) return null;
+
+  if (time <= firstScene.start_time + SCENE_TIME_EPSILON_SECONDS) return firstScene;
+  if (time >= lastScene.end_time - SCENE_TIME_EPSILON_SECONDS) return lastScene;
+
+  const exactScene = orderedScenes.find(
+    (scene) => time >= scene.start_time - SCENE_TIME_EPSILON_SECONDS && time < scene.end_time + SCENE_TIME_EPSILON_SECONDS
+  );
+  if (exactScene) return exactScene;
+
+  const nextScene = orderedScenes.find((scene) => time < scene.start_time);
+  if (!nextScene) return lastScene;
+
+  const nextIndex = orderedScenes.indexOf(nextScene);
+  return orderedScenes[Math.max(0, nextIndex - 1)] ?? nextScene;
 }
 
 export function getSceneVideoFilter(scenes: Scene[], time: number) {

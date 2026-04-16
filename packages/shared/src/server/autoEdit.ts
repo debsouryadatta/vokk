@@ -44,11 +44,11 @@ export async function createScenePlan(project: Project, words: CaptionWord[]) {
   const aiScenes = await segmentScenesWithOpenAI(words);
   const sceneDrafts = aiScenes?.length ? aiScenes : makeHeuristicScenes(project, words);
   const scenes = sceneDrafts.map((scene, index) => normalizeScene(project, scene, sceneDrafts[index - 1], index));
-  return reconcileBoundaryTransitions(scenes);
+  return reconcileBoundaryTransitions(coverFullProjectDuration(project, scenes));
 }
 
 export function refreshScenePacing(project: Project, scenes: Scene[]) {
-  const nextScenes = scenes.map((scene, index) => {
+  const nextScenes: Scene[] = scenes.map((scene, index) => {
     const previousScene = scenes[index - 1];
     return {
       ...scene,
@@ -56,11 +56,43 @@ export function refreshScenePacing(project: Project, scenes: Scene[]) {
       transition_in: index === 0 ? "cut" : pickBoundaryTransition(scene, previousScene, index, project),
       transition_out: index === scenes.length - 1 ? "cut" : scene.transition_out,
       ai_confidence: scene.ai_confidence ?? 0.62,
-      source: scene.source === "user" ? scene.source : "ai"
+      source: scene.source === "user" ? "user" : "ai"
     };
   });
 
-  return reconcileBoundaryTransitions(nextScenes);
+  return reconcileBoundaryTransitions(coverFullProjectDuration(project, nextScenes));
+}
+
+function coverFullProjectDuration(project: Project, scenes: Scene[]) {
+  if (scenes.length === 0) return scenes;
+  const duration = project.duration_seconds;
+  const orderedScenes = [...scenes].sort((a, b) => a.scene_index - b.scene_index);
+
+  orderedScenes[0] = {
+    ...orderedScenes[0],
+    start_time: 0
+  };
+
+  for (let index = 1; index < orderedScenes.length; index += 1) {
+    const previousScene = orderedScenes[index - 1];
+    const scene = orderedScenes[index];
+    if (scene.start_time > previousScene.end_time) {
+      orderedScenes[index] = {
+        ...scene,
+        start_time: roundTime(previousScene.end_time)
+      };
+    }
+  }
+
+  if (duration && Number.isFinite(duration) && duration > 0) {
+    const lastIndex = orderedScenes.length - 1;
+    orderedScenes[lastIndex] = {
+      ...orderedScenes[lastIndex],
+      end_time: roundTime(Math.max(orderedScenes[lastIndex].end_time, duration))
+    };
+  }
+
+  return orderedScenes;
 }
 
 function reconcileBoundaryTransitions(scenes: Scene[]) {
@@ -146,7 +178,14 @@ function normalizeScene(
   previousScene: SceneDraft | undefined,
   index: number
 ): Scene {
-  const transitionIn = index === 0 ? "cut" : normalizeTransition(scene.transition_in, pickBoundaryTransition(scene, previousScene, index, project));
+  const suggestedTransition = pickBoundaryTransition(scene, previousScene, index, project);
+  const normalizedTransition = normalizeTransition(scene.transition_in, suggestedTransition);
+  const transitionIn =
+    index === 0
+      ? "cut"
+      : normalizedTransition === "cut" && suggestedTransition !== "cut"
+        ? suggestedTransition
+        : normalizedTransition;
   const brollWindow = normalizeBrollWindow(scene);
 
   return {
