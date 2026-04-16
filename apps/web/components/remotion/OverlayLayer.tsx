@@ -9,7 +9,10 @@ export function OverlayLayer({ overlays }: { overlays: Overlay[] }) {
   return (
     <AbsoluteFill style={{ pointerEvents: "none" }}>
       {overlays
-        .filter((overlay) => time >= overlay.start_time && time <= overlay.end_time)
+        .filter((overlay) => {
+          if (overlay.type === "hook_title" && overlay.source === "ai") return false;
+          return time >= overlay.start_time && time <= overlay.end_time;
+        })
         .map((overlay) => {
           if (overlay.type !== "hook_title" && overlay.type !== "text") return null;
 

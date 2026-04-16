@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { listProjects } from "@vokk/shared/server/db";
+import { AUTO_EDIT_PRESETS } from "@vokk/shared/constants";
 import { formatDuration } from "@/lib/format";
+import { APP_BRAND, AUTOPILOT_STEPS } from "@/lib/brand";
 
 export const dynamic = "force-dynamic";
 
@@ -12,12 +14,23 @@ export default function DashboardPage() {
       <section className="dashboard-main">
         <div className="dashboard-header">
           <div>
-            <p className="eyebrow">VOKK</p>
-            <h1>Local short-form editor</h1>
+            <p className="eyebrow">{APP_BRAND.eyebrow}</p>
+            <h1>{APP_BRAND.name}</h1>
+            <p className="hero-tagline">{APP_BRAND.tagline}</p>
+            <p className="hero-subcopy">{APP_BRAND.description}</p>
           </div>
           <Link className="primary-action" href="/new">
-            Create New Short
+            {APP_BRAND.cta}
           </Link>
+        </div>
+
+        <div className="autopilot-strip" aria-label="VOKK workflow">
+          {AUTOPILOT_STEPS.map((step, index) => (
+            <div className="autopilot-step" key={step}>
+              <span>{String(index + 1).padStart(2, "0")}</span>
+              <strong>{step}</strong>
+            </div>
+          ))}
         </div>
 
         <div className="project-table" aria-label="Projects">
@@ -29,10 +42,10 @@ export default function DashboardPage() {
           </div>
           {projects.length === 0 ? (
             <div className="empty-state">
-              <h2>No shorts yet</h2>
-              <p>Create a project, upload a talking-head clip, and VOKK will assemble the first editable draft.</p>
+              <h2>No autopilot edits yet</h2>
+              <p>Upload a talking-head clip, pick the edit style, and VOKK will assemble the first editable draft for you.</p>
               <Link className="secondary-action" href="/new">
-                Start first draft
+                Build first cut
               </Link>
             </div>
           ) : (
@@ -43,7 +56,7 @@ export default function DashboardPage() {
                   <small>{new Date(`${project.created_at}Z`).toLocaleString()}</small>
                 </span>
                 <span className={`status-pill status-${project.status}`}>{project.status}</span>
-                <span>{project.auto_edit_preset.replaceAll("_", " ")}</span>
+                <span>{AUTO_EDIT_PRESETS.find((preset) => preset.id === project.auto_edit_preset)?.name ?? project.auto_edit_preset.replaceAll("_", " ")}</span>
                 <span>{formatDuration(project.duration_seconds)}</span>
               </Link>
             ))

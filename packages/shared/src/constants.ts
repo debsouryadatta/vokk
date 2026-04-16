@@ -21,29 +21,29 @@ export const AUTO_EDIT_PRESETS: Array<{
 }> = [
   {
     id: "clean_explainer",
-    name: "Clean Explainer",
-    description: "Bold captions, restrained zooms, subtle pacing.",
+    name: "Clean Autopilot",
+    description: "Readable captions, smart trims, useful B-roll, steady pacing.",
     captionStyleId: "clean-bold",
     zoomIntensity: "subtle"
   },
   {
     id: "bold_shorts",
-    name: "Bold Shorts",
-    description: "High-contrast captions with punchier emphasis.",
+    name: "Viral Punch",
+    description: "High-contrast captions, stronger hooks, punchier movement.",
     captionStyleId: "hormozi-3",
     zoomIntensity: "balanced"
   },
   {
     id: "minimal_podcast",
-    name: "Minimal Podcast",
-    description: "Quiet captions, low visual noise, steady preview.",
+    name: "Founder Calm",
+    description: "Quiet captions, low visual noise, polished talking-head flow.",
     captionStyleId: "karl-minimal",
     zoomIntensity: "subtle"
   },
   {
     id: "hype_launch",
-    name: "Hype Launch",
-    description: "Bigger captions, warmer highlights, faster edits.",
+    name: "Launch Energy",
+    description: "Bigger captions, warmer highlights, faster visual changes.",
     captionStyleId: "jess-flame",
     zoomIntensity: "hype"
   }
@@ -136,14 +136,14 @@ export const SCENE_TRANSITIONS: Array<{
   },
   {
     id: "fade",
-    name: "Fade",
-    description: "Soft blend for a calm topic shift.",
+    name: "Legacy Fade",
+    description: "Old soft blend. Hidden from new AI picks.",
     accentColor: "#f4f0e8"
   },
   {
     id: "slide",
-    name: "Slide",
-    description: "Clean panel wipe for structured explainers.",
+    name: "Legacy Slide",
+    description: "Old panel wipe. Hidden from new AI picks.",
     accentColor: "#7dd3c7"
   },
   {
@@ -161,7 +161,7 @@ export const SCENE_TRANSITIONS: Array<{
   {
     id: "burn",
     name: "Fire Burn",
-    description: "Warm flame sweep for high-energy changes.",
+    description: "Trending flame-edge flash for strong reveals and energy jumps.",
     accentColor: "#f97352"
   },
   {
@@ -181,6 +181,54 @@ export const SCENE_TRANSITIONS: Array<{
     name: "Zoom Blur",
     description: "Radial rush into the next section.",
     accentColor: "#b6f36b"
+  },
+  {
+    id: "snap_zoom",
+    name: "Snap Zoom",
+    description: "Fast punch zoom with a bright edge flash.",
+    accentColor: "#f4f0e8"
+  },
+  {
+    id: "motion_blur",
+    name: "Motion Blur",
+    description: "Directional blur swipe for modern Shorts pacing.",
+    accentColor: "#7dd3c7"
+  },
+  {
+    id: "speed_ramp",
+    name: "Speed Ramp",
+    description: "Velocity streaks for beat cuts, proof points, and big pivots.",
+    accentColor: "#38bdf8"
+  },
+  {
+    id: "light_leak",
+    name: "Light Leak",
+    description: "Film-style color wash for a premium reveal.",
+    accentColor: "#ffd166"
+  },
+  {
+    id: "rgb_split",
+    name: "RGB Split",
+    description: "Chromatic split for AI, code, and tool-call beats.",
+    accentColor: "#ff6bcb"
+  },
+  {
+    id: "datamosh",
+    name: "Datamosh",
+    description: "Blocky digital smear for AI, code, failure, and surprise moments.",
+    accentColor: "#a78bfa"
+  },
+  {
+    id: "liquid_warp",
+    name: "Liquid Warp",
+    description: "A stretchy portal-style warp for dramatic visual switches.",
+    accentColor: "#22d3ee"
+  },
+  {
+    id: "shutter",
+    name: "Shutter",
+    description: "Quick camera shutter blink for proof and example cuts.",
+    accentColor: "#f4f0e8"
   }
 ];
 

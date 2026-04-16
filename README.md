@@ -1,6 +1,6 @@
 # VOKK
 
-Local-first AI short-form video editor for technical explainers.
+Autonomous short-form video editor: upload a raw clip, choose the style and export rules, then get an editable draft with captions, B-roll, cuts, music, and brand defaults applied.
 
 ## Quick Start
 
@@ -41,4 +41,4 @@ Local-first AI short-form video editor for technical explainers.
 - Exports: `data/exports/{project-id}/`
 - Worker render origin: `VOKK_WEB_ORIGIN`, defaulting to `http://localhost:3000`
 
-The worker has a no-key fallback path: it still extracts duration, waveform, thumbnails, placeholder captions, scenes, and a draft overlay so the editor can be tested before API keys are configured.
+The worker has a no-key fallback path: it still extracts duration, waveform, thumbnails, placeholder captions, scenes, and a draft overlay so VOKK can be tested before API keys are configured.

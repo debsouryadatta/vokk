@@ -1,7 +1,6 @@
 import fs from "node:fs";
-import { Readable } from "node:stream";
 import { NextResponse } from "next/server";
-import { getProject } from "@vokk/shared/server/db";
+import { getMusicTrack, getProject, getScenes } from "@vokk/shared/server/db";
 import { projectPaths } from "@vokk/shared/server/files";
 
 export const runtime = "nodejs";
@@ -25,17 +24,23 @@ async function handleMediaRequest(
     return NextResponse.json({ error: "Project not found." }, { status: 404 });
   }
 
+  const trackId = asset === "music" ? new URL(request.url).searchParams.get("trackId") : null;
+  const sceneId = asset === "broll" ? new URL(request.url).searchParams.get("sceneId") : null;
+  const selectedTrack = trackId ? getMusicTrack(trackId) : null;
+  if (trackId && !selectedTrack) {
+    return NextResponse.json({ error: "Music track not found." }, { status: 404 });
+  }
+
   const paths = projectPaths(id);
-  const filePath =
-    asset === "original"
-      ? project.original_path
-      : asset === "waveform"
-        ? paths.waveform
-        : asset === "export"
-          ? project.export_path
-          : asset === "music"
-            ? project.bg_music_path
-            : null;
+  const scene = sceneId ? getScenes(id).find((item) => item.id === sceneId) : null;
+  const filePath = mediaPathFor(asset, {
+    original: project.original_path,
+    waveform: paths.waveform,
+    exportPath: project.export_path,
+    music: selectedTrack?.local_path ?? project.bg_music_path,
+    broll: scene?.broll_asset_path ?? null,
+    thumbnail: project.thumbnail_path
+  });
 
   if (!filePath || !fs.existsSync(filePath)) {
     return NextResponse.json({ error: "Media not found." }, { status: 404 });
@@ -66,7 +71,7 @@ async function handleMediaRequest(
 
     const { start, end } = byteRange;
     const contentLength = end - start + 1;
-    const body = options.headOnly ? null : (Readable.toWeb(fs.createReadStream(filePath, { start, end })) as ReadableStream);
+    const body = options.headOnly ? null : createMediaStream(filePath, { start, end });
 
     return new Response(body, {
       status: 206,
@@ -78,7 +83,7 @@ async function handleMediaRequest(
     });
   }
 
-  const body = options.headOnly ? null : (Readable.toWeb(fs.createReadStream(filePath)) as ReadableStream);
+  const body = options.headOnly ? null : createMediaStream(filePath);
 
   return new Response(body, {
     headers: {
@@ -86,6 +91,69 @@ async function handleMediaRequest(
       "Content-Length": String(stat.size)
     }
   });
+}
+
+function createMediaStream(filePath: string, range?: { start: number; end: number }) {
+  let nodeStream: fs.ReadStream | null = null;
+  let isClosed = false;
+  let isCancelled = false;
+
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      nodeStream = fs.createReadStream(filePath, range);
+
+      nodeStream.on("data", (chunk: string | Buffer) => {
+        if (isClosed || isCancelled) return;
+        try {
+          controller.enqueue(typeof chunk === "string" ? Buffer.from(chunk) : new Uint8Array(chunk));
+        } catch {
+          isClosed = true;
+          nodeStream?.destroy();
+        }
+      });
+
+      nodeStream.on("end", () => {
+        if (isClosed || isCancelled) return;
+        isClosed = true;
+        try {
+          controller.close();
+        } catch {
+          // Browser media requests are often cancelled while streaming; closing twice is harmless.
+        }
+      });
+
+      nodeStream.on("error", (error) => {
+        if (isClosed || isCancelled) return;
+        isClosed = true;
+        controller.error(error);
+      });
+    },
+    cancel() {
+      isCancelled = true;
+      isClosed = true;
+      nodeStream?.destroy();
+    }
+  });
+}
+
+function mediaPathFor(
+  asset: string,
+  paths: {
+    original: string | null;
+    waveform: string;
+    exportPath: string | null;
+    music: string | null;
+    broll: string | null;
+    thumbnail: string | null;
+  }
+) {
+  if (asset === "original") return paths.original;
+  if (asset === "waveform") return paths.waveform;
+  if (asset === "export") return paths.exportPath;
+  if (asset === "music") return paths.music;
+  if (asset === "broll") return paths.broll;
+  if (asset === "thumbnail") return paths.thumbnail;
+  return null;
 }
 
 function parseByteRange(rangeHeader: string, fileSize: number) {
@@ -118,6 +186,10 @@ function parseByteRange(rangeHeader: string, fileSize: number) {
 function contentTypeFor(filePath: string, asset: string) {
   if (asset === "waveform") return "image/png";
   if (asset === "music" || filePath.endsWith(".mp3")) return "audio/mpeg";
+  if (filePath.endsWith(".jpg") || filePath.endsWith(".jpeg")) return "image/jpeg";
+  if (filePath.endsWith(".png")) return "image/png";
+  if (filePath.endsWith(".webp")) return "image/webp";
+  if (filePath.endsWith(".gif")) return "image/gif";
   if (filePath.endsWith(".aac")) return "audio/aac";
   if (filePath.endsWith(".wav")) return "audio/wav";
   if (filePath.endsWith(".mov")) return "video/quicktime";

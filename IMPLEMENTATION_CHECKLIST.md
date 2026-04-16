@@ -59,16 +59,16 @@ Status key:
 - [x] Add expanded platform canvas presets with exact pixel dimensions
 - [x] Make unfinished timeline trim controls visibly disabled until wired
 - [x] Add caption position slider
-- [ ] Add caption font-size slider
+- [~] Add caption font-size slider (stored and rendered; UI slider still missing)
 - [x] Drag caption in preview to set global caption position
-- [ ] Add per-word highlight/unhighlight controls
-- [ ] Add per-word emoji control
-- [ ] Add per-word forced line break control
+- [~] Add per-word highlight/unhighlight controls (word metadata and rendering exist; controls still missing)
+- [~] Add per-word emoji control (word metadata and rendering exist; controls still missing)
+- [~] Add per-word forced line break control (word metadata and rendering exist; controls still missing)
 - [ ] Add `+` button to insert manual caption chunks
 - [ ] Add merge-with-next caption action
-- [ ] Add hide/show caption persistence polish in the UI
+- [x] Add hide/show caption persistence polish in the UI
 - [ ] Add upload duration validation before queueing, not only inside the worker
-- [ ] Add upload/processing progress details from the worker
+- [~] Add upload/processing progress details from the worker (browser upload progress and status polling exist; worker progress details still missing)
 - [ ] Add export progress details from the worker
 - [ ] Add "Open in Finder" after export
 - [ ] Render applied non-destructive cuts in preview/export
@@ -96,41 +96,41 @@ Status key:
 - [ ] Add searchable caption style picker
 - [ ] Add favorites/recent caption styles
 - [ ] Add style intensity controls per preset
-- [ ] Add per-style animation differences that are more visible in preview
+- [~] Add per-style animation differences that are more visible in preview (animation metadata is seeded; renderer still needs distinct behavior)
 - [ ] Add caption timing presets: fast cuts, standard, relaxed, word-by-word
 - [ ] Add premium/locked visual treatment only if we later need gated presets
 
 ## Phase 2 Remaining: Auto Edit, Scenes, And B-Roll
 
-- [~] AI hook title adapter
-- [~] AI scene segmentation adapter
-- [~] Auto zoom keyframe generation scaffold
+- [~] AI hook title adapter (adapter exists; draft integration/editor still missing)
+- [x] AI scene segmentation adapter
+- [x] Auto zoom keyframe generation scaffold
 - [ ] Auto-edit regeneration endpoint
 - [ ] Regenerate all layers
-- [ ] Regenerate only B-roll
+- [x] Regenerate only B-roll
 - [ ] Regenerate only hook
 - [ ] Regenerate only zooms
-- [ ] Draft checklist B-roll coverage warnings with real assets
-- [ ] Pexels Videos API adapter
-- [ ] Pexels Photos API adapter
-- [ ] Auto B-roll placement per scene
-- [ ] Download chosen B-roll clips locally
-- [ ] Inject B-roll layer into Remotion composition
-- [ ] B-roll asset picker
-- [ ] B-roll search filters
-- [ ] B-roll preview mini-player
-- [ ] Apply/swap B-roll per scene
-- [ ] Custom image/video upload for scene assets
-- [ ] Saved assets table UI
+- [x] Draft checklist B-roll coverage warnings with real assets
+- [x] Pexels Videos API adapter
+- [x] Pexels Photos API adapter
+- [x] Auto B-roll placement per scene
+- [x] Download chosen B-roll clips locally
+- [x] Inject B-roll layer into Remotion composition
+- [x] B-roll asset picker
+- [x] B-roll search filters
+- [~] B-roll preview mini-player (assigned-media thumbnails exist; search-result preview player still missing)
+- [x] Apply/swap B-roll per scene
+- [x] Custom image/video upload for scene assets
+- [~] Saved assets table UI (database table exists; UI still missing)
 - [ ] Manual B-roll insertion between scenes
-- [ ] B-roll edit controls: layout, timing, position, zoom, transition
+- [~] B-roll edit controls: timing, zoom, and transition done; layout/position still scaffold-only
 - [ ] Hook title editor
-- [ ] Hook title style controls
-- [ ] Transition keyframes in Remotion
+- [~] Hook title style controls (overlay style schema/render path exists; controls still missing)
+- [x] Transition keyframes in Remotion
 
 ## Phase 3 Remaining: Audio And Music
 
-- [~] Local bundled music library is visible in the editor
+- [x] Local bundled music library is visible in the editor
 - [x] Music picker panel
 - [x] Apply/remove background music
 - [x] Background music volume slider
@@ -140,14 +140,14 @@ Status key:
 - [ ] Clean audio action with `loudnorm` and `highpass`
 - [ ] Optional noise reduction with `anlmdn`
 - [ ] Before/after clean-audio toggle
-- [ ] SFX local library
+- [~] SFX local library (local directory and cue table exist; bundled assets/browser still missing)
 - [ ] SFX cue editor
 - [ ] SFX rendering in export
 - [ ] Music/SFX credits export from `data/music/CREDITS.md`
 
 ## Phase 4 Remaining: Trim And Text Editing
 
-- [~] Suggested silence cuts are stored and listed
+- [x] Suggested silence cuts are stored and listed
 - [ ] Full trim view with in/out handles
 - [ ] Apply silence cuts after user approval
 - [ ] Restore applied cuts
@@ -162,20 +162,20 @@ Status key:
 
 ## Phase 5 Remaining: Brand And Templates
 
-- [~] Default local brand kit is seeded
-- [ ] Brand kit editor for fonts
-- [ ] Brand kit editor for colors
-- [ ] Brand kit logo upload
-- [ ] Persist default caption style
-- [ ] Persist safe-area preferences
-- [ ] Persist default export preset
-- [ ] Saved assets browser
-- [ ] Advanced export preset controls
+- [x] Default local brand kit is seeded
+- [~] Brand kit editor for fonts (brand kit schema/read-only panel exists; editor still missing)
+- [~] Brand kit editor for colors (brand kit schema/read-only panel exists; editor still missing)
+- [~] Brand kit logo upload (brand kit logo field exists; upload flow still missing)
+- [~] Persist default caption style (default field is seeded; editable persistence flow still missing)
+- [~] Persist safe-area preferences (caption-style safe-area field exists; preference flow still missing)
+- [~] Persist default export preset (default field is seeded; editable persistence flow still missing)
+- [~] Saved assets browser (saved-assets table exists; browser UI still missing)
+- [~] Advanced export preset controls (preset picker exists; advanced controls still missing)
 - [ ] Manual timeline polish controls
 
 ## Phase 6 Remaining: Thumbnail And Later Polish
 
-- [ ] Extract candidate thumbnail frames
+- [x] Extract candidate thumbnail frames
 - [ ] GPT vision frame selection
 - [ ] Thumbnail text overlay
 - [ ] Remotion still export for thumbnail
@@ -192,7 +192,7 @@ Status key:
 - [x] Current web URL: `http://localhost:3000`
 - [x] Current Redis URL: `redis://localhost:6380`
 - [x] Current SQLite path: `data/vokk.db`
-- [ ] Real-world test with an actual talking-head clip
+- [x] Real-world test with an actual talking-head clip
 - [ ] Confirm AssemblyAI model/options after first real transcript quality check
 - [ ] Confirm OpenAI hook/scene output quality after first real transcript quality check
 - [ ] Confirm Remotion export speed on a 2-3 minute clip

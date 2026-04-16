@@ -4,14 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Bot, Captions, Clapperboard, Music2, Palette, Scissors, Sparkles } from "lucide-react";
 import type { CaptionChunk, CaptionStyle, ExportPresetId, MusicTrack, Project, ProjectBundle, Scene } from "@vokk/shared";
-import { EXPORT_PRESETS } from "@vokk/shared/constants";
+import { AUTO_EDIT_PRESETS, EXPORT_PRESETS } from "@vokk/shared/constants";
 import { formatDuration } from "@/lib/format";
+import { APP_BRAND } from "@/lib/brand";
 import { CaptionEditor } from "./CaptionEditor";
 import { CaptionStylePicker } from "./CaptionStylePicker";
 import { DraftChecklist } from "./DraftChecklist";
 import { RightPanel } from "./RightPanel";
 import { SceneList } from "./SceneList";
-import { Timeline } from "./Timeline";
 
 type TabId = "draft" | "captions" | "scenes" | "trim" | "audio" | "brand";
 
@@ -24,13 +24,28 @@ const tabs: Array<{ id: TabId; label: string; icon: React.ComponentType<{ size?:
   { id: "brand", label: "Brand", icon: Palette }
 ];
 
+function findMusicTrackByPath(tracks: MusicTrack[], path: string | null | undefined) {
+  return path ? tracks.find((track) => track.local_path === path) ?? null : null;
+}
+
+function musicUrlFor(projectId: string, track: MusicTrack | null | undefined, path: string | null | undefined) {
+  if (!path) return null;
+
+  const params = new URLSearchParams();
+  if (track?.id) params.set("trackId", track.id);
+  params.set("v", path);
+  return `/api/projects/${projectId}/media/music?${params.toString()}`;
+}
+
 export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle }) {
   const [bundle, setBundle] = useState(initialBundle);
   const [activeTab, setActiveTab] = useState<TabId>("draft");
   const [previewStyleId, setPreviewStyleId] = useState<string | null>(null);
   const [savingCaptionId, setSavingCaptionId] = useState<string | null>(null);
+  const [isChoosingBroll, setIsChoosingBroll] = useState(false);
   const captionPositionSaveTimer = useRef<number | null>(null);
   const musicSaveTimer = useRef<number | null>(null);
+  const musicSaveRequestId = useRef(0);
 
   const refresh = useCallback(async () => {
     const response = await fetch(`/api/projects/${bundle.project.id}/status`, { cache: "no-store" });
@@ -66,6 +81,9 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
   const activeExportPreset = useMemo(() => {
     return EXPORT_PRESETS.find((preset) => preset.id === bundle.project.export_preset) ?? EXPORT_PRESETS[0];
   }, [bundle.project.export_preset]);
+  const activeAutoEditPreset = useMemo(() => {
+    return AUTO_EDIT_PRESETS.find((preset) => preset.id === bundle.project.auto_edit_preset);
+  }, [bundle.project.auto_edit_preset]);
 
   async function saveCaption(caption: CaptionChunk, patch: { text?: string; is_visible?: boolean }) {
     setSavingCaptionId(caption.id);
@@ -87,6 +105,22 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
   async function requestExport() {
     await fetch(`/api/projects/${bundle.project.id}/export`, { method: "POST" });
     await refresh();
+  }
+
+  async function autoChooseBroll() {
+    setIsChoosingBroll(true);
+    try {
+      const response = await fetch(`/api/projects/${bundle.project.id}/broll/auto`, { method: "POST" });
+      if (response.ok) {
+        const { scenes } = (await response.json()) as { scenes: Scene[] };
+        setBundle((current) => ({ ...current, scenes: attachBrollUrls(current.project.id, scenes), exportUrl: null }));
+        setActiveTab("scenes");
+      } else {
+        await refresh();
+      }
+    } finally {
+      setIsChoosingBroll(false);
+    }
   }
 
   async function selectCaptionStyle(styleId: string) {
@@ -131,7 +165,44 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
 
     if (response.ok) {
       const { scenes } = (await response.json()) as { scenes: Scene[] };
-      setBundle((current) => ({ ...current, scenes }));
+      setBundle((current) => ({ ...current, scenes: attachBrollUrls(current.project.id, scenes) }));
+    } else {
+      await refresh();
+    }
+  }
+
+  async function applySceneFilterToAll(visualFilter: Scene["visual_filter"]) {
+    if (bundle.scenes.length === 0) return;
+
+    setBundle((current) => ({
+      ...current,
+      exportUrl: null,
+      scenes: current.scenes.map((scene) => ({ ...scene, visual_filter: visualFilter }))
+    }));
+
+    await Promise.all(
+      bundle.scenes.map((scene) =>
+        fetch(`/api/projects/${bundle.project.id}/scenes/${scene.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ visual_filter: visualFilter })
+        })
+      )
+    );
+
+    await refresh();
+  }
+
+  async function updateSceneBroll(sceneId: string, patch: Partial<Scene>) {
+    const response = await fetch(`/api/projects/${bundle.project.id}/scenes/${sceneId}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(patch)
+    });
+
+    if (response.ok) {
+      const { scenes } = (await response.json()) as { scenes: Scene[] };
+      setBundle((current) => ({ ...current, scenes: attachBrollUrls(current.project.id, scenes), exportUrl: null }));
     } else {
       await refresh();
     }
@@ -178,12 +249,14 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
       typeof patch.bgMusicTrackId === "string"
         ? bundle.musicTracks.find((track) => track.id === patch.bgMusicTrackId) ?? null
         : undefined;
+    const currentTrack = findMusicTrackByPath(bundle.musicTracks, bundle.project.bg_music_path);
+    const activeTrack = selectedTrack === undefined ? currentTrack : selectedTrack;
     const nextVolume = patch.bgMusicVolume ?? bundle.project.bg_music_volume;
     const nextMusicPath =
       patch.bgMusicTrackId === undefined
         ? bundle.project.bg_music_path
         : selectedTrack?.local_path ?? null;
-    const bgMusicUrl = nextMusicPath ? `/api/projects/${bundle.project.id}/media/music` : null;
+    const bgMusicUrl = musicUrlFor(bundle.project.id, activeTrack, nextMusicPath);
 
     setBundle((current) => ({
       ...current,
@@ -196,6 +269,7 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
       }
     }));
 
+    const requestId = (musicSaveRequestId.current += 1);
     const save = async () => {
       const response = await fetch(`/api/projects/${bundle.project.id}/settings`, {
         method: "PATCH",
@@ -205,10 +279,15 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
 
       if (response.ok) {
         const { project } = (await response.json()) as { project: Project };
+        if (requestId !== musicSaveRequestId.current) return;
         setBundle((current) => ({
           ...current,
           project,
-          bgMusicUrl: project.bg_music_path ? `/api/projects/${project.id}/media/music` : null,
+          bgMusicUrl: musicUrlFor(
+            project.id,
+            findMusicTrackByPath(current.musicTracks, project.bg_music_path),
+            project.bg_music_path
+          ),
           exportUrl: null
         }));
       }
@@ -230,7 +309,7 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
       <header className="editor-topbar">
         <div className="topbar-project">
           <Link href="/" className="text-link">
-            VOKK
+            {APP_BRAND.name}
           </Link>
           <div>
             <strong>{bundle.project.title}</strong>
@@ -239,11 +318,11 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
         </div>
 
         <div className="topbar-actions">
-          <button className="tool-button" type="button" disabled>
+          <button className="tool-button" type="button" onClick={autoChooseBroll} disabled={isChoosingBroll || bundle.scenes.length === 0}>
             <Bot size={16} />
-            Auto Edit
+            {isChoosingBroll ? "Choosing B-roll" : "Auto B-roll"}
           </button>
-          <span className="topbar-select">{bundle.project.auto_edit_preset.replaceAll("_", " ")}</span>
+          <span className="topbar-select">{activeAutoEditPreset?.name ?? bundle.project.auto_edit_preset.replaceAll("_", " ")}</span>
           <span className="topbar-select">
             {activeExportPreset.width}x{activeExportPreset.height}
           </span>
@@ -288,7 +367,19 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
                 />
               </>
             ) : null}
-            {activeTab === "scenes" ? <SceneList scenes={bundle.scenes} onUpdateSceneEffects={updateSceneEffects} /> : null}
+            {activeTab === "scenes" ? (
+              <SceneList
+                projectId={bundle.project.id}
+                scenes={bundle.scenes}
+                onScenesChange={(scenes) =>
+                  setBundle((current) => ({ ...current, scenes: attachBrollUrls(current.project.id, scenes), exportUrl: null }))
+                }
+                onUpdateSceneEffects={updateSceneEffects}
+                onUpdateSceneBroll={updateSceneBroll}
+                onApplyFilterToAll={applySceneFilterToAll}
+                onAutoBroll={autoChooseBroll}
+              />
+            ) : null}
             {activeTab === "trim" ? <TrimPanel bundle={bundle} /> : null}
             {activeTab === "audio" ? <AudioPanel bundle={bundle} onMusicChange={updateMusicSettings} /> : null}
             {activeTab === "brand" ? <BrandPanel activeStyle={activeStyle} /> : null}
@@ -304,9 +395,17 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
         />
       </section>
 
-      <Timeline bundle={bundle} />
     </main>
   );
+}
+
+function attachBrollUrls(projectId: string, scenes: Scene[]) {
+  return scenes.map((scene) => ({
+    ...scene,
+    broll_asset_url: scene.broll_asset_path
+      ? `/api/projects/${projectId}/media/broll?sceneId=${encodeURIComponent(scene.id)}&v=${encodeURIComponent(scene.broll_asset_path)}`
+      : null
+  }));
 }
 
 function TrimPanel({ bundle }: { bundle: ProjectBundle }) {
@@ -346,6 +445,9 @@ function AudioPanel({
 }) {
   const selectedTrack = bundle.musicTracks.find((track) => track.local_path === bundle.project.bg_music_path) ?? null;
   const volumePct = Math.round((bundle.project.bg_music_volume ?? 0.12) * 100);
+  const selectedTrackDescription = selectedTrack
+    ? (selectedTrack.description ?? `${selectedTrack.category.replaceAll("-", " ")} - ${selectedTrack.artist}`)
+    : "Choose a local music track for preview and export.";
 
   return (
     <section className="tool-section">
@@ -357,11 +459,7 @@ function AudioPanel({
       <div className="active-music">
         <div>
           <strong>{selectedTrack?.title ?? "No track selected"}</strong>
-          <span>
-            {selectedTrack
-              ? `${selectedTrack.category.replaceAll("-", " ")} - ${selectedTrack.artist}`
-              : "Choose a local music track for preview and export."}
-          </span>
+          <span>{selectedTrackDescription}</span>
         </div>
         <label className="volume-control">
           <span>Volume {volumePct}%</span>
@@ -400,6 +498,7 @@ function AudioPanel({
             <span>
               {track.category.replaceAll("-", " ")} - {track.artist}
             </span>
+            {track.description ? <small>{track.description}</small> : null}
             <small>
               {track.duration_seconds ? formatDuration(track.duration_seconds) : "local"} ·{" "}
               {selectedTrack?.id === track.id ? "Selected" : "Use track"}
@@ -412,20 +511,30 @@ function AudioPanel({
 }
 
 function BrandPanel({ activeStyle }: { activeStyle?: CaptionStyle }) {
+  const defaults = [
+    "Caption look",
+    "B-roll coverage",
+    "Canvas preset",
+    "Music bed"
+  ];
+
   return (
     <section className="tool-section">
       <div className="section-heading">
-        <h2>Brand defaults</h2>
-        <span>local</span>
+        <h2>Brand autopilot</h2>
+        <span>saved locally</span>
       </div>
       <div className="brand-swatch-row">
         <i style={{ background: activeStyle?.color_main }} />
         <i style={{ background: activeStyle?.color_highlight }} />
         <i style={{ background: activeStyle?.color_shadow }} />
       </div>
-      <p className="muted-copy">
-        Default font, caption style, export preset, and safe areas are stored in the local brand kit.
-      </p>
+      <div className="brand-default-grid">
+        {defaults.map((item) => (
+          <span key={item}>{item}</span>
+        ))}
+      </div>
+      <p className="muted-copy">VOKK applies your default look first, then leaves every caption, B-roll, trim, music cue, and export setting editable.</p>
     </section>
   );
 }

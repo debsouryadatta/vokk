@@ -43,16 +43,22 @@ async function renderWithRemotion(projectId: string, outputPath: string) {
     bundleData.captionStyles[0];
   const entryPoint = path.join(getRepoRoot(), "apps", "web", "remotion-entry.ts");
   const serveUrl = await bundle({ entryPoint });
+  const webOrigin = env("VOKK_WEB_ORIGIN", "http://localhost:3000");
   const inputProps = {
     project: bundleData.project,
-    videoSrc: `${env("VOKK_WEB_ORIGIN", "http://localhost:3000")}/api/projects/${projectId}/media/original`,
+    videoSrc: `${webOrigin}/api/projects/${projectId}/media/original`,
     musicSrc: bundleData.project.bg_music_path
-      ? `${env("VOKK_WEB_ORIGIN", "http://localhost:3000")}/api/projects/${projectId}/media/music`
+      ? `${webOrigin}/api/projects/${projectId}/media/music`
       : null,
     captions: bundleData.captions,
     captionStyle,
     overlays: bundleData.overlays,
-    scenes: bundleData.scenes,
+    scenes: bundleData.scenes.map((scene) => ({
+      ...scene,
+      broll_asset_url: scene.broll_asset_url?.startsWith("/")
+        ? `${webOrigin}${scene.broll_asset_url}`
+        : scene.broll_asset_url
+    })),
     zooms: bundleData.zooms
   };
 

@@ -3,7 +3,16 @@ import { env } from "./env";
 
 type SceneDraft = Pick<
   Scene,
-  "start_time" | "end_time" | "summary" | "broll_keyword" | "broll_search_query"
+  | "start_time"
+  | "end_time"
+  | "summary"
+  | "needs_broll"
+  | "broll_keyword"
+  | "broll_search_query"
+  | "broll_intent"
+  | "broll_reason"
+  | "broll_start_time"
+  | "broll_end_time"
 > &
   Partial<Pick<Scene, "visual_filter" | "transition_in" | "transition_out">>;
 
@@ -45,17 +54,22 @@ export async function segmentScenesWithOpenAI(words: CaptionWord[]) {
       {
         role: "system",
         content:
-          "Split transcripts into logical short-form video scenes. Return strict JSON array only."
+          "Plan short-form video scenes and B-roll like a sharp human editor. Return strict JSON array only."
       },
       {
         role: "user",
         content:
-          "Return JSON array: [{start_time,end_time,summary,broll_keyword,broll_search_query,visual_filter,transition_in,transition_out}]. " +
-          "Keep scenes 3-8 seconds when possible and avoid mid-thought cuts. " +
+          "Return JSON array: [{start_time,end_time,summary,needs_broll,broll_keyword,broll_search_query,broll_intent,broll_reason,broll_start_time,broll_end_time,visual_filter,transition_in,transition_out}]. " +
+          "Choose the number and length of scenes based on ideas, pacing, pauses, and concept shifts. Do not use a fixed scene count or fixed duration. " +
+          "Avoid cutting mid-thought. Some 30 second videos may need many beats; some 60 second videos may need only a few. " +
+          "Set needs_broll true only when stock footage or an image would improve comprehension, pacing, proof, or visual variety. Do not cover every scene. Target roughly 25-45% B-roll coverage by time for technical explainers, with occasional higher coverage only for hype presets. " +
+          "When needs_broll is true, broll_start_time and broll_end_time must be absolute transcript times inside the scene, and may cover only part of the scene. Leave both null when needs_broll is false. " +
+          "Allowed broll_intent values: none, context, example, proof, visual_break. Use none when needs_broll is false. " +
+          "Make broll_search_query concise and optimized for Pexels stock video/image search; prefer concrete visual nouns over abstract words. For code, API, LLM, agent, or tool-call content, prefer searches like developer code editor, terminal, API dashboard, automation workflow, or software team instead of generic robot imagery. " +
           "Allowed visual_filter values: none, clean_pop, cinematic_warm, teal_orange, soft_glow, mono_noir, vhs. " +
-          "Allowed transition values: cut, fade, slide, scale_pop, glow, burn, glitch, whip, zoom_blur. " +
+          "Allowed transition values: cut, scale_pop, glow, burn, glitch, whip, zoom_blur, snap_zoom, motion_blur, speed_ramp, light_leak, rgb_split, datamosh, liquid_warp, shutter. Do not use fade or slide. " +
           "Use transition_in to decide whether the boundary before this scene deserves a transition; use cut for continuous thoughts and for the first scene. " +
-          "Use glow, burn, glitch, whip, and zoom_blur sparingly at strong topic, emotion, or energy changes. " +
+          "Use burn for fire-burn reveal moments, speed_ramp for beat/velocity cuts, datamosh or rgb_split for AI/code/tool-call/failure beats, liquid_warp for dramatic visual switches, and snap_zoom/motion_blur/whip/light_leak sparingly at strong topic, example, proof, code, or energy changes. " +
           "Mirror each scene's transition_in into the previous scene's transition_out when it represents the same boundary. Transcript:\n" +
           transcript.slice(0, 12000)
       }

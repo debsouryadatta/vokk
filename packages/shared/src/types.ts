@@ -20,6 +20,7 @@ export type ExportPresetId =
   | "square_1080p"
   | "youtube_1080p"
   | "youtube_720p";
+export type DraftRegenerateTarget = "hook" | "captions" | "broll" | "pacing" | "music" | "thumbnail";
 
 export type CaptionBackgroundType = "pill" | "shadow" | "outline" | "none";
 export type CaptionTextCase = "uppercase" | "title" | "lowercase";
@@ -35,7 +36,15 @@ export type SceneTransition =
   | "burn"
   | "glitch"
   | "whip"
-  | "zoom_blur";
+  | "zoom_blur"
+  | "snap_zoom"
+  | "motion_blur"
+  | "light_leak"
+  | "rgb_split"
+  | "shutter"
+  | "speed_ramp"
+  | "datamosh"
+  | "liquid_warp";
 export type SceneVisualFilter =
   | "none"
   | "clean_pop"
@@ -44,6 +53,7 @@ export type SceneVisualFilter =
   | "soft_glow"
   | "mono_noir"
   | "vhs";
+export type BrollIntent = "none" | "context" | "example" | "proof" | "visual_break";
 
 export type CaptionWord = {
   word: string;
@@ -100,6 +110,7 @@ export type Project = {
   status: ProjectStatus;
   original_path: string | null;
   export_path: string | null;
+  thumbnail_path: string | null;
   duration_seconds: number | null;
   aspect_ratio: ExportAspectRatio;
   export_preset: ExportPresetId;
@@ -130,9 +141,15 @@ export type Scene = {
   start_time: number;
   end_time: number;
   summary: string;
+  needs_broll: boolean;
   broll_keyword: string | null;
   broll_search_query: string | null;
+  broll_intent: BrollIntent;
+  broll_reason: string | null;
+  broll_start_time: number | null;
+  broll_end_time: number | null;
   broll_asset_path: string | null;
+  broll_asset_url?: string | null;
   broll_asset_type: "video" | "image" | "gif" | "none" | null;
   broll_layout: "rounded" | "square" | "fullscreen";
   broll_position_x: number;
@@ -144,6 +161,23 @@ export type Scene = {
   transition_out: SceneTransition;
   ai_confidence: number | null;
   source: "ai" | "user";
+};
+
+export type StockAssetProvider = "pexels" | "local";
+
+export type StockAsset = {
+  id: string;
+  type: "video" | "image";
+  provider: StockAssetProvider;
+  title: string;
+  thumbnail_url: string | null;
+  preview_url: string | null;
+  download_url: string;
+  duration_seconds: number | null;
+  width: number | null;
+  height: number | null;
+  author: string | null;
+  source_url: string | null;
 };
 
 export type Overlay = {
@@ -207,6 +241,13 @@ export type MusicTrack = {
   duration_seconds: number | null;
   local_path: string;
   source_url: string | null;
+  description: string | null;
+  energy: string | null;
+  voice_fit: string | null;
+  tone: string[];
+  best_for: string[];
+  avoid_for: string[];
+  selection_keywords: string[];
   is_favorite: boolean;
   is_bundled: boolean;
 };
@@ -225,6 +266,7 @@ export type ProjectBundle = {
   videoUrl: string | null;
   bgMusicUrl: string | null;
   exportUrl: string | null;
+  thumbnailUrl: string | null;
 };
 
 export type ProcessVideoJob = {

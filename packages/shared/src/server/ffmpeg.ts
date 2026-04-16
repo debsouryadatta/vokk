@@ -164,6 +164,6 @@ export function assertProcessableVideo(filePath: string, durationSeconds: number
     throw new Error("Uploaded video was not found on disk.");
   }
   if (durationSeconds > 185) {
-    throw new Error("VOKK v1 accepts videos up to about 3 minutes.");
+    throw new Error("VOKK accepts videos up to about 3 minutes.");
   }
 }

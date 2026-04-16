@@ -4,7 +4,6 @@ import {
   assertProcessableVideo,
   extractAudio,
   extractFrameThumbnails,
-  generateWaveform,
   probeDuration
 } from "@vokk/shared/server/ffmpeg";
 import { transcribeWithAssemblyAI } from "@vokk/shared/server/assemblyai";
@@ -39,7 +38,6 @@ export async function processVideoJob(data: ProcessVideoJob) {
 
   await Promise.allSettled([
     extractAudio(project.original_path, paths.originalAudio),
-    generateWaveform(project.original_path, paths.waveform),
     extractFrameThumbnails(project.original_path, path.join(paths.framesDir, "frame-%03d.jpg"))
   ]);
 

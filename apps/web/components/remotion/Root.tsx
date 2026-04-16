@@ -10,6 +10,7 @@ const defaultProps: VideoCompositionProps = {
     status: "ready",
     original_path: null,
     export_path: null,
+    thumbnail_path: null,
     duration_seconds: 12,
     aspect_ratio: "9:16",
     export_preset: "shorts_1080p",

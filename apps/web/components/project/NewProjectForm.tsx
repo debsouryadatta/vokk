@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check, Film, UploadCloud } from "lucide-react";
 import type { AUTO_EDIT_PRESETS, EXPORT_PRESETS } from "@vokk/shared/constants";
 import type { AutoEditPresetId, ExportPresetId, Project } from "@vokk/shared";
+import { APP_BRAND, AUTOPILOT_STEPS } from "@/lib/brand";
 
 type Props = {
   presets: typeof AUTO_EDIT_PRESETS;
@@ -24,7 +25,7 @@ export function NewProjectForm({ presets, exportPresets }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   const selectedName = useMemo(
-    () => presets.find((preset) => preset.id === autoEditPreset)?.name ?? "Clean Explainer",
+    () => presets.find((preset) => preset.id === autoEditPreset)?.name ?? "Clean Autopilot",
     [autoEditPreset, presets]
   );
 
@@ -102,20 +103,23 @@ export function NewProjectForm({ presets, exportPresets }: Props) {
   return (
     <section className="create-workspace">
       <div className="create-copy">
-        <p className="eyebrow">Create New Short</p>
-        <h1>Drop a raw explainer. Get an editable draft.</h1>
-        <p>
-          VOKK will copy the file locally, queue the worker, generate captions, build scenes, and open the editor.
-        </p>
+        <p className="eyebrow">{APP_BRAND.eyebrow}</p>
+        <h1>Upload once. Customize the rules. Let the edit build itself.</h1>
+        <p>{APP_BRAND.description}</p>
+        <div className="brand-promise-list" aria-label="What VOKK builds">
+          {AUTOPILOT_STEPS.map((step) => (
+            <span key={step}>{step}</span>
+          ))}
+        </div>
       </div>
 
       <div className="create-form">
         <label className="field-label">
-          Project name
+          Edit name
           <input
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            placeholder="React caching explainer"
+            placeholder="Founder demo cut"
           />
         </label>
 
@@ -135,8 +139,8 @@ export function NewProjectForm({ presets, exportPresets }: Props) {
           }}
         >
           <UploadCloud size={26} />
-          <span>{file ? file.name : "Choose or drop MP4, MOV, or WebM"}</span>
-          <small>Max target length: 3 minutes</small>
+          <span>{file ? file.name : "Choose or drop the raw video"}</span>
+          <small>MP4, MOV, or WebM · best for clips under 3 minutes</small>
           <input
             ref={inputRef}
             hidden
@@ -148,7 +152,7 @@ export function NewProjectForm({ presets, exportPresets }: Props) {
 
         <div className="option-group">
           <div>
-            <p className="field-title">Style preset</p>
+            <p className="field-title">Autopilot style</p>
             <p className="field-note">{selectedName}</p>
           </div>
           <div className="preset-grid">
@@ -197,7 +201,7 @@ export function NewProjectForm({ presets, exportPresets }: Props) {
         {error ? <p className="form-error">{error}</p> : null}
 
         <button className="primary-action wide" type="button" onClick={submit} disabled={phase !== "idle"}>
-          Start Draft
+          Build My Cut
         </button>
       </div>
     </section>

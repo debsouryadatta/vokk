@@ -11,6 +11,7 @@ import {
 } from "../constants";
 import type {
   AutoEditPresetId,
+  BrollIntent,
   BrandKit,
   CaptionChunk,
   CaptionStyle,
@@ -102,7 +103,12 @@ export function getProjectBundle(projectId: string): ProjectBundle | null {
     transcript: getTranscript(project.id),
     captions: getCaptions(project.id),
     captionStyles: getCaptionStyles(),
-    scenes: getScenes(project.id),
+    scenes: getScenes(project.id).map((scene) => ({
+      ...scene,
+      broll_asset_url: scene.broll_asset_path
+        ? `/api/projects/${project.id}/media/broll?sceneId=${encodeURIComponent(scene.id)}&v=${encodeURIComponent(scene.broll_asset_path)}`
+        : null
+    })),
     overlays: getOverlays(project.id),
     cuts: getCuts(project.id),
     zooms: getZooms(project.id),
@@ -110,7 +116,10 @@ export function getProjectBundle(projectId: string): ProjectBundle | null {
     waveformUrl: fileExists(paths.waveform) ? `/api/projects/${project.id}/media/waveform` : null,
     videoUrl: fileExists(project.original_path) ? `/api/projects/${project.id}/media/original` : null,
     bgMusicUrl: fileExists(project.bg_music_path) ? `/api/projects/${project.id}/media/music` : null,
-    exportUrl: fileExists(project.export_path) ? `/api/projects/${project.id}/media/export` : null
+    exportUrl: fileExists(project.export_path) ? `/api/projects/${project.id}/media/export` : null,
+    thumbnailUrl: fileExists(project.thumbnail_path)
+      ? `/api/projects/${project.id}/media/thumbnail?v=${encodeURIComponent(project.thumbnail_path ?? "")}`
+      : null
   };
 }
 
@@ -199,6 +208,24 @@ export function updateProjectExport(projectId: string, exportPath: string) {
   getDb()
     .prepare("UPDATE projects SET status = 'exported', export_path = ?, error_message = NULL WHERE id = ?")
     .run(exportPath, projectId);
+}
+
+export function markProjectDraftChanged(projectId: string) {
+  getDb()
+    .prepare(
+      `UPDATE projects
+       SET export_path = NULL,
+           status = CASE WHEN status = 'exported' THEN 'ready' ELSE status END
+       WHERE id = ?`
+    )
+    .run(projectId);
+}
+
+export function updateProjectThumbnail(projectId: string, thumbnailPath: string | null) {
+  getDb()
+    .prepare("UPDATE projects SET thumbnail_path = ? WHERE id = ?")
+    .run(thumbnailPath, projectId);
+  return getProject(projectId);
 }
 
 export function updateProjectCaptionStyle(projectId: string, captionStyleId: string) {
@@ -317,18 +344,20 @@ export const replaceScenes = transaction((projectId: string, scenes: Scene[]) =>
   database.prepare("DELETE FROM scenes WHERE project_id = ?").run(projectId);
   const insert = database.prepare(
     `INSERT INTO scenes (
-      id, project_id, scene_index, start_time, end_time, summary, broll_keyword,
-      broll_search_query, broll_asset_path, broll_asset_type, broll_layout,
+      id, project_id, scene_index, start_time, end_time, summary, needs_broll,
+      broll_keyword, broll_search_query, broll_intent, broll_reason,
+      broll_start_time, broll_end_time, broll_asset_path, broll_asset_type, broll_layout,
       broll_position_x, broll_position_y, broll_zoom, broll_start_frame, visual_filter,
       transition_in, transition_out, ai_confidence, source
     ) VALUES (
-      @id, @project_id, @scene_index, @start_time, @end_time, @summary, @broll_keyword,
-      @broll_search_query, @broll_asset_path, @broll_asset_type, @broll_layout,
+      @id, @project_id, @scene_index, @start_time, @end_time, @summary, @needs_broll,
+      @broll_keyword, @broll_search_query, @broll_intent, @broll_reason,
+      @broll_start_time, @broll_end_time, @broll_asset_path, @broll_asset_type, @broll_layout,
       @broll_position_x, @broll_position_y, @broll_zoom, @broll_start_frame, @visual_filter,
       @transition_in, @transition_out, @ai_confidence, @source
     )`
   );
-  scenes.forEach((scene) => insert.run(scene));
+  scenes.forEach((scene) => insert.run({ ...scene, needs_broll: scene.needs_broll ? 1 : 0 }));
 });
 
 export const replaceOverlays = transaction((projectId: string, overlays: Overlay[]) => {
@@ -423,6 +452,84 @@ export function updateSceneEffects(
   return getScenes(projectId).find((scene) => scene.id === sceneId) ?? null;
 }
 
+export function updateSceneBroll(
+  projectId: string,
+  sceneId: string,
+  patch: Partial<
+    Pick<
+      Scene,
+      | "broll_asset_path"
+      | "broll_asset_type"
+      | "broll_layout"
+      | "broll_position_x"
+      | "broll_position_y"
+      | "broll_zoom"
+      | "broll_start_frame"
+      | "broll_search_query"
+      | "needs_broll"
+      | "broll_intent"
+      | "broll_reason"
+      | "broll_start_time"
+      | "broll_end_time"
+    >
+  >
+) {
+  const existingRow = getDb()
+    .prepare("SELECT * FROM scenes WHERE project_id = ? AND id = ?")
+    .get(projectId, sceneId);
+  if (!existingRow) return null;
+
+  const existing = mapScene(existingRow);
+  const brollWindow = normalizeBrollWindow(existing, patch);
+  const next = {
+    ...existing,
+    ...patch,
+    needs_broll: normalizeNeedsBroll(existing, patch),
+    broll_intent: normalizeBrollIntent(patch.broll_intent, existing.broll_intent),
+    broll_reason: patch.broll_reason === undefined ? existing.broll_reason : patch.broll_reason,
+    broll_start_time: brollWindow.start,
+    broll_end_time: brollWindow.end,
+    broll_asset_type: normalizeBrollAssetType(patch.broll_asset_type, existing.broll_asset_type ?? "none"),
+    broll_layout: normalizeBrollLayout(patch.broll_layout, existing.broll_layout),
+    broll_zoom: normalizeBrollZoom(patch.broll_zoom, existing.broll_zoom),
+    broll_position_x: clampPercent(patch.broll_position_x ?? existing.broll_position_x),
+    broll_position_y: clampPercent(patch.broll_position_y ?? existing.broll_position_y),
+    broll_start_frame: Math.max(0, Math.round(patch.broll_start_frame ?? existing.broll_start_frame))
+  };
+
+  getDb()
+    .prepare(
+      `UPDATE scenes
+       SET broll_asset_path = @broll_asset_path,
+           needs_broll = @needs_broll,
+           broll_intent = @broll_intent,
+           broll_reason = @broll_reason,
+           broll_start_time = @broll_start_time,
+           broll_end_time = @broll_end_time,
+           broll_asset_type = @broll_asset_type,
+           broll_layout = @broll_layout,
+           broll_position_x = @broll_position_x,
+           broll_position_y = @broll_position_y,
+           broll_zoom = @broll_zoom,
+           broll_start_frame = @broll_start_frame,
+           broll_search_query = @broll_search_query,
+           source = 'user'
+       WHERE project_id = @project_id AND id = @id`
+    )
+    .run({ ...next, needs_broll: next.needs_broll ? 1 : 0 });
+
+  getDb()
+    .prepare(
+      `UPDATE projects
+       SET export_path = NULL,
+           status = CASE WHEN status = 'exported' THEN 'ready' ELSE status END
+       WHERE id = ?`
+    )
+    .run(projectId);
+
+  return getScenes(projectId).find((scene) => scene.id === sceneId) ?? null;
+}
+
 export function updateCaption(projectId: string, captionId: string, patch: Partial<CaptionChunk>) {
   const existing = getDb()
     .prepare("SELECT * FROM captions WHERE project_id = ? AND id = ?")
@@ -455,6 +562,7 @@ function migrate(database: Database.Database) {
       status TEXT DEFAULT 'uploading',
       original_path TEXT,
       export_path TEXT,
+      thumbnail_path TEXT,
       duration_seconds REAL,
       aspect_ratio TEXT DEFAULT '9:16',
       export_preset TEXT DEFAULT 'shorts_1080p',
@@ -523,8 +631,13 @@ function migrate(database: Database.Database) {
       start_time REAL,
       end_time REAL,
       summary TEXT,
+      needs_broll INTEGER DEFAULT 0,
       broll_keyword TEXT,
       broll_search_query TEXT,
+      broll_intent TEXT DEFAULT 'none',
+      broll_reason TEXT,
+      broll_start_time REAL,
+      broll_end_time REAL,
       broll_asset_path TEXT,
       broll_asset_type TEXT,
       broll_layout TEXT DEFAULT 'rounded',
@@ -612,6 +725,13 @@ function migrate(database: Database.Database) {
       duration_seconds REAL,
       local_path TEXT,
       source_url TEXT,
+      description TEXT,
+      energy TEXT,
+      voice_fit TEXT,
+      tone_json TEXT DEFAULT '[]',
+      best_for_json TEXT DEFAULT '[]',
+      avoid_for_json TEXT DEFAULT '[]',
+      selection_keywords_json TEXT DEFAULT '[]',
       is_favorite INTEGER DEFAULT 0,
       is_bundled INTEGER DEFAULT 0
     );
@@ -628,11 +748,24 @@ function migrate(database: Database.Database) {
   `);
 
   ensureColumn(database, "caption_styles", "accent_font_family", "TEXT");
+  ensureColumn(database, "projects", "thumbnail_path", "TEXT");
   ensureColumn(database, "projects", "caption_position_x_pct", "REAL DEFAULT 50");
   ensureColumn(database, "scenes", "visual_filter", "TEXT DEFAULT 'none'");
+  ensureColumn(database, "scenes", "needs_broll", "INTEGER DEFAULT 0");
+  ensureColumn(database, "scenes", "broll_intent", "TEXT DEFAULT 'none'");
+  ensureColumn(database, "scenes", "broll_reason", "TEXT");
+  ensureColumn(database, "scenes", "broll_start_time", "REAL");
+  ensureColumn(database, "scenes", "broll_end_time", "REAL");
   ensureColumn(database, "caption_styles", "accent_mode", "TEXT DEFAULT 'highlight'");
   ensureColumn(database, "caption_styles", "layout_style", "TEXT DEFAULT 'inline'");
   ensureColumn(database, "caption_styles", "style_tags", "TEXT DEFAULT '[]'");
+  ensureColumn(database, "music_tracks", "description", "TEXT");
+  ensureColumn(database, "music_tracks", "energy", "TEXT");
+  ensureColumn(database, "music_tracks", "voice_fit", "TEXT");
+  ensureColumn(database, "music_tracks", "tone_json", "TEXT DEFAULT '[]'");
+  ensureColumn(database, "music_tracks", "best_for_json", "TEXT DEFAULT '[]'");
+  ensureColumn(database, "music_tracks", "avoid_for_json", "TEXT DEFAULT '[]'");
+  ensureColumn(database, "music_tracks", "selection_keywords_json", "TEXT DEFAULT '[]'");
 }
 
 function ensureColumn(database: Database.Database, table: string, column: string, definition: string) {
@@ -717,6 +850,7 @@ function seedBrandKit(database: Database.Database) {
 function seedMusicLibrary(database: Database.Database) {
   const manifestPath = path.join(getRepoRoot(), "data", "music", "manifest.json");
   if (!fs.existsSync(manifestPath)) return;
+  const selectionProfiles = readMusicSelectionProfiles();
 
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as {
     categories?: Array<{
@@ -735,10 +869,14 @@ function seedMusicLibrary(database: Database.Database) {
   const insert = database.prepare(
     `INSERT INTO music_tracks (
       id, title, artist, category, duration_seconds, local_path,
-      source_url, is_favorite, is_bundled
+      source_url, description, energy, voice_fit, tone_json,
+      best_for_json, avoid_for_json, selection_keywords_json,
+      is_favorite, is_bundled
     ) VALUES (
       @id, @title, @artist, @category, @duration_seconds, @local_path,
-      @source_url, 0, 1
+      @source_url, @description, @energy, @voice_fit, @tone_json,
+      @best_for_json, @avoid_for_json, @selection_keywords_json,
+      0, 1
     )
     ON CONFLICT(id) DO UPDATE SET
       title = excluded.title,
@@ -747,12 +885,20 @@ function seedMusicLibrary(database: Database.Database) {
       duration_seconds = excluded.duration_seconds,
       local_path = excluded.local_path,
       source_url = excluded.source_url,
+      description = excluded.description,
+      energy = excluded.energy,
+      voice_fit = excluded.voice_fit,
+      tone_json = excluded.tone_json,
+      best_for_json = excluded.best_for_json,
+      avoid_for_json = excluded.avoid_for_json,
+      selection_keywords_json = excluded.selection_keywords_json,
       is_bundled = 1`
   );
 
   for (const category of manifest.categories ?? []) {
     for (const track of category.tracks ?? []) {
       const localPath = resolveInsideData(track.local_path);
+      const profile = selectionProfiles.get(track.local_path);
       insert.run({
         id: `${track.category}:${slugify(track.title)}`,
         title: track.title,
@@ -760,10 +906,36 @@ function seedMusicLibrary(database: Database.Database) {
         category: track.category,
         duration_seconds: parseDuration(track.length),
         local_path: localPath,
-        source_url: track.source_url ?? null
+        source_url: track.source_url ?? null,
+        description: profile?.description ?? null,
+        energy: profile?.energy ?? null,
+        voice_fit: profile?.voice_fit ?? null,
+        tone_json: JSON.stringify(profile?.tone ?? []),
+        best_for_json: JSON.stringify(profile?.best_for ?? []),
+        avoid_for_json: JSON.stringify(profile?.avoid_for ?? []),
+        selection_keywords_json: JSON.stringify(profile?.selection_keywords ?? [])
       });
     }
   }
+}
+
+type MusicSelectionProfile = {
+  local_path: string;
+  description?: string;
+  energy?: string;
+  voice_fit?: string;
+  tone?: string[];
+  best_for?: string[];
+  avoid_for?: string[];
+  selection_keywords?: string[];
+};
+
+function readMusicSelectionProfiles() {
+  const guidePath = path.join(getRepoRoot(), "data", "music", "ai-selection-guide.json");
+  if (!fs.existsSync(guidePath)) return new Map<string, MusicSelectionProfile>();
+
+  const guide = JSON.parse(fs.readFileSync(guidePath, "utf8")) as { tracks?: MusicSelectionProfile[] };
+  return new Map((guide.tracks ?? []).map((profile) => [profile.local_path, profile]));
 }
 
 function transaction<T extends unknown[]>(fn: (...args: T) => void) {
@@ -784,6 +956,11 @@ function clampVolume(value: number) {
   return Math.min(1, Math.max(0, Math.round(value * 100) / 100));
 }
 
+function clampPercent(value: number) {
+  if (!Number.isFinite(value)) return 50;
+  return Math.min(100, Math.max(0, Math.round(value)));
+}
+
 function normalizeVisualFilter(value: unknown, fallback: SceneVisualFilter = "none"): SceneVisualFilter {
   const stringValue = typeof value === "string" ? value : fallback;
   return SCENE_VISUAL_FILTERS.some((filter) => filter.id === stringValue)
@@ -793,9 +970,47 @@ function normalizeVisualFilter(value: unknown, fallback: SceneVisualFilter = "no
 
 function normalizeTransition(value: unknown, fallback: SceneTransition = "cut"): SceneTransition {
   const stringValue = typeof value === "string" ? value : fallback;
+  if (stringValue === "fade") return "light_leak";
+  if (stringValue === "slide") return "motion_blur";
   return SCENE_TRANSITIONS.some((transition) => transition.id === stringValue)
     ? (stringValue as SceneTransition)
     : fallback;
+}
+
+function normalizeBrollAssetType(value: unknown, fallback: Scene["broll_asset_type"] = "none") {
+  return value === "video" || value === "image" || value === "gif" || value === "none" ? value : fallback;
+}
+
+function normalizeNeedsBroll(existing: Scene, patch: Partial<Scene>) {
+  if (typeof patch.needs_broll === "boolean") return patch.needs_broll;
+  if (patch.broll_asset_path === null) return false;
+  if (typeof patch.broll_asset_path === "string" && patch.broll_asset_path.length > 0) return true;
+  return existing.needs_broll;
+}
+
+function normalizeBrollIntent(value: unknown, fallback: BrollIntent = "none"): BrollIntent {
+  return value === "context" || value === "example" || value === "proof" || value === "visual_break" || value === "none"
+    ? value
+    : fallback;
+}
+
+function normalizeBrollWindow(existing: Scene, patch: Partial<Scene>) {
+  const nextStart = "broll_start_time" in patch ? nullableFiniteNumber(patch.broll_start_time) : existing.broll_start_time;
+  const nextEnd = "broll_end_time" in patch ? nullableFiniteNumber(patch.broll_end_time) : existing.broll_end_time;
+  if (nextStart === null || nextEnd === null) return { start: nextStart, end: nextEnd };
+
+  const start = roundSceneTime(Math.min(Math.max(nextStart, existing.start_time), existing.end_time));
+  const end = roundSceneTime(Math.min(Math.max(nextEnd, start + 0.35), existing.end_time));
+  if (end - start < 0.35) return { start: null, end: null };
+  return { start, end };
+}
+
+function normalizeBrollLayout(value: unknown, fallback: Scene["broll_layout"] = "rounded") {
+  return value === "rounded" || value === "square" || value === "fullscreen" ? value : fallback;
+}
+
+function normalizeBrollZoom(value: unknown, fallback: Scene["broll_zoom"] = "none") {
+  return value === "none" || value === "in" || value === "out" || value === "ken_burns" ? value : fallback;
 }
 
 function mapProject(row: unknown): Project {
@@ -806,6 +1021,7 @@ function mapProject(row: unknown): Project {
     status: value.status as ProjectStatus,
     original_path: nullableString(value.original_path),
     export_path: nullableString(value.export_path),
+    thumbnail_path: nullableString(value.thumbnail_path),
     duration_seconds: nullableNumber(value.duration_seconds),
     aspect_ratio: (value.aspect_ratio as Project["aspect_ratio"]) ?? "9:16",
     export_preset: (value.export_preset as ExportPresetId) ?? "shorts_1080p",
@@ -886,8 +1102,13 @@ function mapScene(row: unknown): Scene {
     start_time: Number(value.start_time ?? 0),
     end_time: Number(value.end_time ?? 0),
     summary: String(value.summary ?? ""),
+    needs_broll: Boolean(value.needs_broll),
     broll_keyword: nullableString(value.broll_keyword),
     broll_search_query: nullableString(value.broll_search_query),
+    broll_intent: normalizeBrollIntent(value.broll_intent),
+    broll_reason: nullableString(value.broll_reason),
+    broll_start_time: nullableNumber(value.broll_start_time),
+    broll_end_time: nullableNumber(value.broll_end_time),
     broll_asset_path: nullableString(value.broll_asset_path),
     broll_asset_type: (value.broll_asset_type as Scene["broll_asset_type"]) ?? "none",
     broll_layout: (value.broll_layout as Scene["broll_layout"]) ?? "rounded",
@@ -962,6 +1183,13 @@ function mapMusicTrack(row: unknown): MusicTrack {
     duration_seconds: nullableNumber(value.duration_seconds),
     local_path: String(value.local_path ?? ""),
     source_url: nullableString(value.source_url),
+    description: nullableString(value.description),
+    energy: nullableString(value.energy),
+    voice_fit: nullableString(value.voice_fit),
+    tone: parseJson<string[]>(value.tone_json, []),
+    best_for: parseJson<string[]>(value.best_for_json, []),
+    avoid_for: parseJson<string[]>(value.avoid_for_json, []),
+    selection_keywords: parseJson<string[]>(value.selection_keywords_json, []),
     is_favorite: Boolean(value.is_favorite),
     is_bundled: Boolean(value.is_bundled)
   };
@@ -973,6 +1201,16 @@ function nullableString(value: unknown) {
 
 function nullableNumber(value: unknown) {
   return value === null || value === undefined ? null : Number(value);
+}
+
+function nullableFiniteNumber(value: unknown) {
+  if (value === null || value === undefined) return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function roundSceneTime(value: number) {
+  return Math.round(value * 100) / 100;
 }
 
 function parseJson<T>(value: unknown, fallback: T): T {

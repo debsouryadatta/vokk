@@ -2,14 +2,16 @@
 
 import { Scissors, StepBack, StepForward, ZoomIn } from "lucide-react";
 import type { CSSProperties } from "react";
-import type { ProjectBundle } from "@vokk/shared";
+import type { ProjectBundle, SceneTransition } from "@vokk/shared";
 import { SCENE_TRANSITIONS, SCENE_VISUAL_FILTERS } from "@vokk/shared/constants";
 import { formatDuration, formatTime } from "@/lib/format";
 
 export function Timeline({ bundle }: { bundle: ProjectBundle }) {
   const duration = bundle.project.duration_seconds ?? 0;
   const markers = Array.from({ length: Math.min(Math.ceil(duration / 5) + 1, 24) }, (_, index) => index * 5);
-  const sceneTransitions = bundle.scenes.filter((scene) => scene.scene_index > 0 && scene.transition_in !== "cut");
+  const sceneTransitions = bundle.scenes
+    .map((scene, index) => ({ scene, transition: getBoundaryTransition(bundle.scenes, index) }))
+    .filter(({ scene, transition }) => scene.scene_index > 0 && transition !== "cut");
 
   return (
     <footer className="timeline">
@@ -59,9 +61,9 @@ export function Timeline({ bundle }: { bundle: ProjectBundle }) {
           })}
         </div>
         <div className="transition-marker-layer" aria-label="AI transition markers">
-          {sceneTransitions.map((scene) => {
+          {sceneTransitions.map(({ scene, transition: transitionId }) => {
             const transition =
-              SCENE_TRANSITIONS.find((item) => item.id === scene.transition_in) ?? SCENE_TRANSITIONS[0];
+              SCENE_TRANSITIONS.find((item) => item.id === transitionId) ?? SCENE_TRANSITIONS[0];
             return (
               <span
                 className="transition-marker"
@@ -95,6 +97,13 @@ export function Timeline({ bundle }: { bundle: ProjectBundle }) {
       </div>
     </footer>
   );
+}
+
+function getBoundaryTransition(scenes: ProjectBundle["scenes"], index: number): SceneTransition {
+  const scene = scenes[index];
+  if (!scene || scene.scene_index === 0) return "cut";
+  if (scene.transition_in !== "cut") return scene.transition_in;
+  return scenes[index - 1]?.transition_out ?? "cut";
 }
 
 function timelineSegmentStyle(input: { left: number; width: number; color: string }): CSSProperties {
