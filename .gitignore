@@ -14,3 +14,6 @@ data/exports
 data/cache
 data/brand
 data/sfx
+
+# Background music binaries (large); keep manifest.json, guides, and credits in git
+data/music/**/*.mp3
