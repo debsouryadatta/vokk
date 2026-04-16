@@ -1,4 +1,4 @@
-import type { AutoEditPresetId, CaptionStyle, ExportPresetId } from "./types";
+import type { AutoEditPresetId, CaptionStyle, ExportAspectRatio, ExportPresetId } from "./types";
 
 export const QUEUE_NAME = "vokk-jobs";
 export const DEFAULT_FPS = 30;
@@ -45,13 +45,16 @@ export const AUTO_EDIT_PRESETS: Array<{
 export const EXPORT_PRESETS: Array<{
   id: ExportPresetId;
   name: string;
-  aspectRatio: "9:16" | "16:9" | "1:1";
+  aspectRatio: ExportAspectRatio;
   width: number;
   height: number;
 }> = [
   { id: "shorts_1080p", name: "TikTok/Reels/Shorts", aspectRatio: "9:16", width: 1080, height: 1920 },
+  { id: "vertical_720p", name: "Vertical HD", aspectRatio: "9:16", width: 720, height: 1280 },
+  { id: "instagram_feed_1080p", name: "Instagram Feed", aspectRatio: "4:5", width: 1080, height: 1350 },
   { id: "square_1080p", name: "Square", aspectRatio: "1:1", width: 1080, height: 1080 },
-  { id: "youtube_1080p", name: "YouTube 16:9", aspectRatio: "16:9", width: 1920, height: 1080 }
+  { id: "youtube_1080p", name: "YouTube Full HD", aspectRatio: "16:9", width: 1920, height: 1080 },
+  { id: "youtube_720p", name: "YouTube HD", aspectRatio: "16:9", width: 1280, height: 720 }
 ];
 
 export const FILLER_WORDS = new Set([

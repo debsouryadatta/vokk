@@ -33,7 +33,9 @@ async function handleMediaRequest(
         ? paths.waveform
         : asset === "export"
           ? project.export_path
-          : null;
+          : asset === "music"
+            ? project.bg_music_path
+            : null;
 
   if (!filePath || !fs.existsSync(filePath)) {
     return NextResponse.json({ error: "Media not found." }, { status: 404 });
@@ -115,6 +117,9 @@ function parseByteRange(rangeHeader: string, fileSize: number) {
 
 function contentTypeFor(filePath: string, asset: string) {
   if (asset === "waveform") return "image/png";
+  if (asset === "music" || filePath.endsWith(".mp3")) return "audio/mpeg";
+  if (filePath.endsWith(".aac")) return "audio/aac";
+  if (filePath.endsWith(".wav")) return "audio/wav";
   if (filePath.endsWith(".mov")) return "video/quicktime";
   if (filePath.endsWith(".webm")) return "video/webm";
   return "video/mp4";

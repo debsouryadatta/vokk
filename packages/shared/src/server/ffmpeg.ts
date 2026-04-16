@@ -56,7 +56,13 @@ export async function extractFrameThumbnails(inputPath: string, outputPattern: s
   ]);
 }
 
-export async function exportWithFfmpeg(inputPath: string, outputPath: string, presetId: ExportPresetId) {
+export async function exportWithFfmpeg(
+  inputPath: string,
+  outputPath: string,
+  presetId: ExportPresetId,
+  bgMusicPath: string | null = null,
+  bgMusicVolume = 0.12
+) {
   const preset = EXPORT_PRESETS.find((item) => item.id === presetId) ?? EXPORT_PRESETS[0];
   const vf = [
     `scale=${preset.width}:${preset.height}:force_original_aspect_ratio=decrease`,
@@ -64,6 +70,46 @@ export async function exportWithFfmpeg(inputPath: string, outputPath: string, pr
     "setsar=1",
     "fps=30"
   ].join(",");
+
+  if (bgMusicPath && fs.existsSync(bgMusicPath)) {
+    await run(ffmpegPath(), [
+      "-y",
+      "-i",
+      inputPath,
+      "-stream_loop",
+      "-1",
+      "-i",
+      bgMusicPath,
+      "-filter_complex",
+      [
+        `[0:v]${vf}[v]`,
+        `[0:a]volume=1[a0]`,
+        `[1:a]volume=${Math.min(1, Math.max(0, bgMusicVolume))}[a1]`,
+        "[a0][a1]amix=inputs=2:duration=first:dropout_transition=2[a]"
+      ].join(";"),
+      "-map",
+      "[v]",
+      "-map",
+      "[a]",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-crf",
+      "18",
+      "-pix_fmt",
+      "yuv420p",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "192k",
+      "-movflags",
+      "+faststart",
+      "-shortest",
+      outputPath
+    ]);
+    return;
+  }
 
   await run(ffmpegPath(), [
     "-y",

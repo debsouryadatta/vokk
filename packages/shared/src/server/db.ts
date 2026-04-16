@@ -105,6 +105,7 @@ export function getProjectBundle(projectId: string): ProjectBundle | null {
     musicTracks: getMusicTracks(),
     waveformUrl: fileExists(paths.waveform) ? `/api/projects/${project.id}/media/waveform` : null,
     videoUrl: fileExists(project.original_path) ? `/api/projects/${project.id}/media/original` : null,
+    bgMusicUrl: fileExists(project.bg_music_path) ? `/api/projects/${project.id}/media/music` : null,
     exportUrl: fileExists(project.export_path) ? `/api/projects/${project.id}/media/export` : null
   };
 }
@@ -161,6 +162,11 @@ export function getMusicTracks() {
     .prepare("SELECT * FROM music_tracks ORDER BY category ASC, title ASC")
     .all()
     .map(mapMusicTrack);
+}
+
+export function getMusicTrack(trackId: string) {
+  const row = getDb().prepare("SELECT * FROM music_tracks WHERE id = ?").get(trackId);
+  return row ? mapMusicTrack(row) : null;
 }
 
 export function markProjectUploaded(projectId: string, originalPath: string) {
@@ -235,6 +241,30 @@ export function updateProjectCaptionPosition(projectId: string, input: {
       projectId,
       captionPositionXPct: clampCaptionPosition(input.captionPositionXPct ?? current.caption_position_x_pct, 10, 90),
       captionPositionPct: clampCaptionPosition(input.captionPositionPct ?? current.caption_position_pct, 10, 88)
+    });
+  return getProject(projectId);
+}
+
+export function updateProjectMusic(projectId: string, input: {
+  bgMusicPath?: string | null;
+  bgMusicVolume?: number;
+}) {
+  const current = getProject(projectId);
+  if (!current) return null;
+
+  getDb()
+    .prepare(
+      `UPDATE projects
+       SET bg_music_path = @bgMusicPath,
+           bg_music_volume = @bgMusicVolume,
+           export_path = NULL,
+           status = CASE WHEN status = 'exported' THEN 'ready' ELSE status END
+       WHERE id = @projectId`
+    )
+    .run({
+      projectId,
+      bgMusicPath: input.bgMusicPath === undefined ? current.bg_music_path : input.bgMusicPath,
+      bgMusicVolume: clampVolume(input.bgMusicVolume ?? current.bg_music_volume)
     });
   return getProject(projectId);
 }
@@ -690,6 +720,11 @@ function ensureProjectDirsAndReturn(projectId: string) {
 function clampCaptionPosition(value: number, min: number, max: number) {
   if (!Number.isFinite(value)) return min;
   return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+function clampVolume(value: number) {
+  if (!Number.isFinite(value)) return 0.12;
+  return Math.min(1, Math.max(0, Math.round(value * 100) / 100));
 }
 
 function mapProject(row: unknown): Project {

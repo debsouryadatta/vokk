@@ -1,5 +1,5 @@
 import { Composition } from "remotion";
-import { DEFAULT_FPS, SHORTS_HEIGHT, SHORTS_WIDTH } from "@vokk/shared/constants";
+import { DEFAULT_FPS, EXPORT_PRESETS, SHORTS_HEIGHT, SHORTS_WIDTH } from "@vokk/shared/constants";
 import { BUILTIN_CAPTION_STYLES } from "@vokk/shared/constants";
 import { VideoComposition, type VideoCompositionProps } from "./VideoComposition";
 
@@ -24,6 +24,7 @@ const defaultProps: VideoCompositionProps = {
     created_at: new Date().toISOString()
   },
   videoSrc: null,
+  musicSrc: null,
   captions: [],
   captionStyle: BUILTIN_CAPTION_STYLES[0],
   overlays: [],
@@ -43,13 +44,12 @@ export function RemotionRoot() {
       defaultProps={defaultProps}
       calculateMetadata={({ props }) => {
         const durationSeconds = props.project.duration_seconds || 12;
-        const isWide = props.project.aspect_ratio === "16:9";
-        const isSquare = props.project.aspect_ratio === "1:1";
+        const preset = EXPORT_PRESETS.find((item) => item.id === props.project.export_preset) ?? EXPORT_PRESETS[0];
 
         return {
           durationInFrames: Math.max(1, Math.ceil(durationSeconds * DEFAULT_FPS)),
-          width: isWide ? 1920 : isSquare ? 1080 : SHORTS_WIDTH,
-          height: isWide ? 1080 : isSquare ? 1080 : SHORTS_HEIGHT,
+          width: preset.width,
+          height: preset.height,
           fps: DEFAULT_FPS
         };
       }}

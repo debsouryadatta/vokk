@@ -1,4 +1,4 @@
-import { AbsoluteFill, Video, interpolate, useCurrentFrame } from "remotion";
+import { AbsoluteFill, Audio, Video, interpolate, useCurrentFrame } from "remotion";
 import type { CaptionChunk, CaptionStyle, Overlay, Project, Scene, ZoomKeyframe } from "@vokk/shared";
 import { DEFAULT_FPS } from "@vokk/shared/constants";
 import { CaptionOverlay } from "./CaptionOverlay";
@@ -7,6 +7,7 @@ import { OverlayLayer } from "./OverlayLayer";
 export type VideoCompositionProps = {
   project: Project;
   videoSrc: string | null;
+  musicSrc: string | null;
   captions: CaptionChunk[];
   captionStyle: CaptionStyle;
   overlays: Overlay[];
@@ -17,6 +18,7 @@ export type VideoCompositionProps = {
 export function VideoComposition({
   project,
   videoSrc,
+  musicSrc,
   captions,
   captionStyle,
   overlays,
@@ -67,6 +69,7 @@ export function VideoComposition({
         )}
       </AbsoluteFill>
 
+      {musicSrc ? <Audio src={musicSrc} volume={project.bg_music_volume} /> : null}
       <OverlayLayer overlays={overlays} />
       <CaptionOverlay
         captions={captions}

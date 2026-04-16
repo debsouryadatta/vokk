@@ -3,9 +3,11 @@ import type { ExportPresetId } from "@vokk/shared";
 import { EXPORT_PRESETS } from "@vokk/shared/constants";
 import {
   getCaptionStyles,
+  getMusicTrack,
   updateProjectCaptionPosition,
   updateProjectCaptionStyle,
-  updateProjectExportPreset
+  updateProjectExportPreset,
+  updateProjectMusic
 } from "@vokk/shared/server/db";
 
 export const runtime = "nodejs";
@@ -17,6 +19,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     exportPresetId?: ExportPresetId;
     captionPositionXPct?: number;
     captionPositionPct?: number;
+    bgMusicTrackId?: string | null;
+    bgMusicVolume?: number;
   };
 
   if (body.captionStyleId) {
@@ -45,6 +49,23 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     const project = updateProjectCaptionPosition(id, {
       captionPositionXPct: body.captionPositionXPct,
       captionPositionPct: body.captionPositionPct
+    });
+    if (!project) {
+      return NextResponse.json({ error: "Project not found." }, { status: 404 });
+    }
+    return NextResponse.json({ project });
+  }
+
+  const hasMusicSetting = body.bgMusicTrackId !== undefined || typeof body.bgMusicVolume === "number";
+  if (hasMusicSetting) {
+    const track = typeof body.bgMusicTrackId === "string" ? getMusicTrack(body.bgMusicTrackId) : null;
+    if (typeof body.bgMusicTrackId === "string" && !track) {
+      return NextResponse.json({ error: "Music track not found." }, { status: 404 });
+    }
+
+    const project = updateProjectMusic(id, {
+      bgMusicPath: body.bgMusicTrackId === undefined ? undefined : track?.local_path ?? null,
+      bgMusicVolume: body.bgMusicVolume
     });
     if (!project) {
       return NextResponse.json({ error: "Project not found." }, { status: 404 });

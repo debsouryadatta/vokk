@@ -12,7 +12,14 @@ export type AutoEditPresetId =
   | "minimal_podcast"
   | "hype_launch";
 
-export type ExportPresetId = "shorts_1080p" | "square_1080p" | "youtube_1080p";
+export type ExportAspectRatio = "9:16" | "4:5" | "1:1" | "16:9";
+export type ExportPresetId =
+  | "shorts_1080p"
+  | "vertical_720p"
+  | "instagram_feed_1080p"
+  | "square_1080p"
+  | "youtube_1080p"
+  | "youtube_720p";
 
 export type CaptionBackgroundType = "pill" | "shadow" | "outline" | "none";
 export type CaptionTextCase = "uppercase" | "title" | "lowercase";
@@ -76,7 +83,7 @@ export type Project = {
   original_path: string | null;
   export_path: string | null;
   duration_seconds: number | null;
-  aspect_ratio: "9:16" | "16:9" | "1:1";
+  aspect_ratio: ExportAspectRatio;
   export_preset: ExportPresetId;
   auto_edit_preset: AutoEditPresetId;
   brand_kit_id: string | null;
@@ -197,6 +204,7 @@ export type ProjectBundle = {
   musicTracks: MusicTrack[];
   waveformUrl: string | null;
   videoUrl: string | null;
+  bgMusicUrl: string | null;
   exportUrl: string | null;
 };
 

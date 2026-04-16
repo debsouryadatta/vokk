@@ -20,7 +20,13 @@ export async function renderExportJob(data: RenderExportJob) {
     await renderWithRemotion(project.id, paths.exportVideo);
   } catch (error) {
     console.warn("Remotion render failed, falling back to FFmpeg export.", error);
-    await exportWithFfmpeg(project.original_path, paths.exportVideo, project.export_preset);
+    await exportWithFfmpeg(
+      project.original_path,
+      paths.exportVideo,
+      project.export_preset,
+      project.bg_music_path,
+      project.bg_music_volume
+    );
   }
 
   updateProjectExport(project.id, paths.exportVideo);
@@ -40,6 +46,9 @@ async function renderWithRemotion(projectId: string, outputPath: string) {
   const inputProps = {
     project: bundleData.project,
     videoSrc: `${env("VOKK_WEB_ORIGIN", "http://localhost:3000")}/api/projects/${projectId}/media/original`,
+    musicSrc: bundleData.project.bg_music_path
+      ? `${env("VOKK_WEB_ORIGIN", "http://localhost:3000")}/api/projects/${projectId}/media/music`
+      : null,
     captions: bundleData.captions,
     captionStyle,
     overlays: bundleData.overlays,

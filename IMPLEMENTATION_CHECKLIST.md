@@ -56,6 +56,7 @@ Status key:
 - [x] Persist caption style changes from the picker
 - [x] Show canvas/export dimensions in the editor preview
 - [x] Change canvas size after project creation: 9:16, 1:1, and 16:9
+- [x] Add expanded platform canvas presets with exact pixel dimensions
 - [x] Make unfinished timeline trim controls visibly disabled until wired
 - [x] Add caption position slider
 - [ ] Add caption font-size slider
@@ -130,10 +131,11 @@ Status key:
 ## Phase 3 Remaining: Audio And Music
 
 - [~] Local bundled music library is visible in the editor
-- [ ] Music picker panel
-- [ ] Apply/remove background music
-- [ ] Background music volume slider
-- [ ] FFmpeg voice/music mix
+- [x] Music picker panel
+- [x] Apply/remove background music
+- [x] Background music volume slider
+- [x] Remotion preview/export background music layer
+- [x] FFmpeg voice/music mix
 - [ ] Music ducking under speech
 - [ ] Clean audio action with `loudnorm` and `highpass`
 - [ ] Optional noise reduction with `anlmdn`

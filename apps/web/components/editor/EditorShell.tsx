@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Bot, Captions, Clapperboard, Music2, Palette, Scissors, Sparkles } from "lucide-react";
-import type { CaptionChunk, CaptionStyle, ExportPresetId, Project, ProjectBundle } from "@vokk/shared";
+import type { CaptionChunk, CaptionStyle, ExportPresetId, MusicTrack, Project, ProjectBundle } from "@vokk/shared";
 import { EXPORT_PRESETS } from "@vokk/shared/constants";
+import { formatDuration } from "@/lib/format";
 import { CaptionEditor } from "./CaptionEditor";
 import { CaptionStylePicker } from "./CaptionStylePicker";
 import { DraftChecklist } from "./DraftChecklist";
@@ -29,6 +30,7 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
   const [previewStyleId, setPreviewStyleId] = useState<string | null>(null);
   const [savingCaptionId, setSavingCaptionId] = useState<string | null>(null);
   const captionPositionSaveTimer = useRef<number | null>(null);
+  const musicSaveTimer = useRef<number | null>(null);
 
   const refresh = useCallback(async () => {
     const response = await fetch(`/api/projects/${bundle.project.id}/status`, { cache: "no-store" });
@@ -47,6 +49,9 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
     return () => {
       if (captionPositionSaveTimer.current) {
         window.clearTimeout(captionPositionSaveTimer.current);
+      }
+      if (musicSaveTimer.current) {
+        window.clearTimeout(musicSaveTimer.current);
       }
     };
   }, []);
@@ -145,6 +150,61 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
     }, 220);
   }
 
+  function updateMusicSettings(
+    patch: { bgMusicTrackId?: string | null; bgMusicVolume?: number },
+    options: { debounce?: boolean } = {}
+  ) {
+    const selectedTrack =
+      typeof patch.bgMusicTrackId === "string"
+        ? bundle.musicTracks.find((track) => track.id === patch.bgMusicTrackId) ?? null
+        : undefined;
+    const nextVolume = patch.bgMusicVolume ?? bundle.project.bg_music_volume;
+    const nextMusicPath =
+      patch.bgMusicTrackId === undefined
+        ? bundle.project.bg_music_path
+        : selectedTrack?.local_path ?? null;
+    const bgMusicUrl = nextMusicPath ? `/api/projects/${bundle.project.id}/media/music` : null;
+
+    setBundle((current) => ({
+      ...current,
+      bgMusicUrl,
+      exportUrl: null,
+      project: {
+        ...current.project,
+        bg_music_path: nextMusicPath,
+        bg_music_volume: nextVolume
+      }
+    }));
+
+    const save = async () => {
+      const response = await fetch(`/api/projects/${bundle.project.id}/settings`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(patch)
+      });
+
+      if (response.ok) {
+        const { project } = (await response.json()) as { project: Project };
+        setBundle((current) => ({
+          ...current,
+          project,
+          bgMusicUrl: project.bg_music_path ? `/api/projects/${project.id}/media/music` : null,
+          exportUrl: null
+        }));
+      }
+    };
+
+    if (musicSaveTimer.current) {
+      window.clearTimeout(musicSaveTimer.current);
+    }
+
+    if (options.debounce) {
+      musicSaveTimer.current = window.setTimeout(save, 220);
+    } else {
+      void save();
+    }
+  }
+
   return (
     <main className="editor-shell">
       <header className="editor-topbar">
@@ -210,7 +270,7 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
             ) : null}
             {activeTab === "scenes" ? <SceneList scenes={bundle.scenes} /> : null}
             {activeTab === "trim" ? <TrimPanel bundle={bundle} /> : null}
-            {activeTab === "audio" ? <AudioPanel bundle={bundle} /> : null}
+            {activeTab === "audio" ? <AudioPanel bundle={bundle} onMusicChange={updateMusicSettings} /> : null}
             {activeTab === "brand" ? <BrandPanel activeStyle={activeStyle} /> : null}
           </div>
         </aside>
@@ -254,21 +314,77 @@ function TrimPanel({ bundle }: { bundle: ProjectBundle }) {
   );
 }
 
-function AudioPanel({ bundle }: { bundle: ProjectBundle }) {
+function AudioPanel({
+  bundle,
+  onMusicChange
+}: {
+  bundle: ProjectBundle;
+  onMusicChange: (
+    patch: { bgMusicTrackId?: string | null; bgMusicVolume?: number },
+    options?: { debounce?: boolean }
+  ) => void;
+}) {
+  const selectedTrack = bundle.musicTracks.find((track) => track.local_path === bundle.project.bg_music_path) ?? null;
+  const volumePct = Math.round((bundle.project.bg_music_volume ?? 0.12) * 100);
+
   return (
     <section className="tool-section">
       <div className="section-heading">
-        <h2>Local music</h2>
-        <span>{bundle.musicTracks.length}</span>
+        <h2>Background music</h2>
+        <span>{selectedTrack ? "active" : `${bundle.musicTracks.length} tracks`}</span>
       </div>
+
+      <div className="active-music">
+        <div>
+          <strong>{selectedTrack?.title ?? "No track selected"}</strong>
+          <span>
+            {selectedTrack
+              ? `${selectedTrack.category.replaceAll("-", " ")} - ${selectedTrack.artist}`
+              : "Choose a local music track for preview and export."}
+          </span>
+        </div>
+        <label className="volume-control">
+          <span>Volume {volumePct}%</span>
+          <input
+            type="range"
+            min="0"
+            max="60"
+            value={volumePct}
+            disabled={!selectedTrack}
+            onChange={(event) =>
+              onMusicChange({ bgMusicVolume: Number(event.target.value) / 100 }, { debounce: true })
+            }
+          />
+        </label>
+        {selectedTrack ? (
+          <button className="tool-button" type="button" onClick={() => onMusicChange({ bgMusicTrackId: null })}>
+            Remove music
+          </button>
+        ) : null}
+      </div>
+
       <div className="music-list">
-        {bundle.musicTracks.slice(0, 10).map((track) => (
-          <div className="music-row" key={track.id}>
+        {bundle.musicTracks.map((track) => (
+          <button
+            className={`music-row ${selectedTrack?.id === track.id ? "is-selected" : ""}`}
+            key={track.id}
+            type="button"
+            onClick={() =>
+              onMusicChange({
+                bgMusicTrackId: track.id,
+                bgMusicVolume: bundle.project.bg_music_volume || 0.12
+              })
+            }
+          >
             <strong>{track.title}</strong>
             <span>
               {track.category.replaceAll("-", " ")} - {track.artist}
             </span>
-          </div>
+            <small>
+              {track.duration_seconds ? formatDuration(track.duration_seconds) : "local"} ·{" "}
+              {selectedTrack?.id === track.id ? "Selected" : "Use track"}
+            </small>
+          </button>
         ))}
       </div>
     </section>
