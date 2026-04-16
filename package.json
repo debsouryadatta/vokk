@@ -1,0 +1,25 @@
+{
+  "name": "vokk",
+  "private": true,
+  "version": "0.1.0",
+  "description": "VOKK local-first AI short-form video editor",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run redis:start && concurrently -k -n web,worker -c cyan,magenta \"npm --workspace @vokk/web run dev\" \"npm --workspace @vokk/worker run dev\"",
+    "build": "npm --workspaces --if-present run build",
+    "typecheck": "npm --workspaces --if-present run typecheck",
+    "redis:start": "docker compose up -d redis",
+    "redis:logs": "docker compose logs -f redis",
+    "worker": "npm --workspace @vokk/worker run dev",
+    "web": "npm --workspace @vokk/web run dev"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "concurrently": "^9.2.1",
+    "tsx": "^4.20.5",
+    "typescript": "^5.9.3"
+  }
+}

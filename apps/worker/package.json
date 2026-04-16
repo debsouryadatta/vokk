@@ -1,0 +1,19 @@
+{
+  "name": "@vokk/worker",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@remotion/bundler": "^4.0.389",
+    "@remotion/renderer": "^4.0.389",
+    "@vokk/shared": "0.1.0",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "remotion": "^4.0.389"
+  }
+}

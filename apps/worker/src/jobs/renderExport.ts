@@ -1,0 +1,64 @@
+import path from "node:path";
+import { bundle } from "@remotion/bundler";
+import { renderMedia, selectComposition } from "@remotion/renderer";
+import { exportWithFfmpeg } from "@vokk/shared/server/ffmpeg";
+import { getProject, getProjectBundle, updateProjectExport, updateProjectStatus } from "@vokk/shared/server/db";
+import { env, getRepoRoot } from "@vokk/shared/server/env";
+import { projectPaths } from "@vokk/shared/server/files";
+import type { RenderExportJob } from "@vokk/shared";
+
+export async function renderExportJob(data: RenderExportJob) {
+  const project = getProject(data.projectId);
+  if (!project?.original_path) {
+    throw new Error("Project does not have an uploaded video.");
+  }
+
+  updateProjectStatus(project.id, "exporting");
+  const paths = projectPaths(project.id);
+
+  try {
+    await renderWithRemotion(project.id, paths.exportVideo);
+  } catch (error) {
+    console.warn("Remotion render failed, falling back to FFmpeg export.", error);
+    await exportWithFfmpeg(project.original_path, paths.exportVideo, project.export_preset);
+  }
+
+  updateProjectExport(project.id, paths.exportVideo);
+}
+
+async function renderWithRemotion(projectId: string, outputPath: string) {
+  const bundleData = getProjectBundle(projectId);
+  if (!bundleData?.project.original_path) {
+    throw new Error("Project bundle is missing render input.");
+  }
+
+  const captionStyle =
+    bundleData.captionStyles.find((style) => style.id === bundleData.project.caption_style_id) ??
+    bundleData.captionStyles[0];
+  const entryPoint = path.join(getRepoRoot(), "apps", "web", "remotion-entry.ts");
+  const serveUrl = await bundle({ entryPoint });
+  const inputProps = {
+    project: bundleData.project,
+    videoSrc: `${env("VOKK_WEB_ORIGIN", "http://localhost:3000")}/api/projects/${projectId}/media/original`,
+    captions: bundleData.captions,
+    captionStyle,
+    overlays: bundleData.overlays,
+    scenes: bundleData.scenes,
+    zooms: bundleData.zooms
+  };
+
+  const composition = await selectComposition({
+    serveUrl,
+    id: "VokkVideo",
+    inputProps
+  });
+
+  await renderMedia({
+    composition,
+    serveUrl,
+    codec: "h264",
+    outputLocation: outputPath,
+    inputProps,
+    concurrency: Number(env("REMOTION_CONCURRENCY", "4"))
+  });
+}
