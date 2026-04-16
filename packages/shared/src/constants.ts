@@ -1,4 +1,11 @@
-import type { AutoEditPresetId, CaptionStyle, ExportAspectRatio, ExportPresetId } from "./types";
+import type {
+  AutoEditPresetId,
+  CaptionStyle,
+  ExportAspectRatio,
+  ExportPresetId,
+  SceneTransition,
+  SceneVisualFilter
+} from "./types";
 
 export const QUEUE_NAME = "vokk-jobs";
 export const DEFAULT_FPS = 30;
@@ -55,6 +62,126 @@ export const EXPORT_PRESETS: Array<{
   { id: "square_1080p", name: "Square", aspectRatio: "1:1", width: 1080, height: 1080 },
   { id: "youtube_1080p", name: "YouTube Full HD", aspectRatio: "16:9", width: 1920, height: 1080 },
   { id: "youtube_720p", name: "YouTube HD", aspectRatio: "16:9", width: 1280, height: 720 }
+];
+
+export const SCENE_VISUAL_FILTERS: Array<{
+  id: SceneVisualFilter;
+  name: string;
+  description: string;
+  accentColor: string;
+  cssFilter: string;
+}> = [
+  {
+    id: "none",
+    name: "Natural",
+    description: "Keep the original camera look.",
+    accentColor: "#a8a296",
+    cssFilter: "none"
+  },
+  {
+    id: "clean_pop",
+    name: "Clean Pop",
+    description: "Sharper contrast and social-video saturation.",
+    accentColor: "#b6f36b",
+    cssFilter: "contrast(1.08) saturate(1.18) brightness(1.02)"
+  },
+  {
+    id: "cinematic_warm",
+    name: "Cinematic Warm",
+    description: "Warmer skin tones with a soft film curve.",
+    accentColor: "#f6b15d",
+    cssFilter: "sepia(0.16) saturate(1.16) contrast(1.04) brightness(1.02)"
+  },
+  {
+    id: "teal_orange",
+    name: "Teal/Orange",
+    description: "Cool shadows, warmer highlights, extra separation.",
+    accentColor: "#7dd3c7",
+    cssFilter: "contrast(1.08) saturate(1.24) hue-rotate(-4deg)"
+  },
+  {
+    id: "soft_glow",
+    name: "Soft Glow",
+    description: "Bright, glossy bloom for reveals and optimistic beats.",
+    accentColor: "#d9ff8c",
+    cssFilter: "brightness(1.08) contrast(1.03) saturate(1.1)"
+  },
+  {
+    id: "mono_noir",
+    name: "Mono Noir",
+    description: "Black-and-white emphasis for stakes or contrast.",
+    accentColor: "#f4f0e8",
+    cssFilter: "grayscale(1) contrast(1.14) brightness(0.98)"
+  },
+  {
+    id: "vhs",
+    name: "VHS",
+    description: "Retro color drift and scanline texture.",
+    accentColor: "#f97352",
+    cssFilter: "contrast(1.12) saturate(1.16) hue-rotate(5deg)"
+  }
+];
+
+export const SCENE_TRANSITIONS: Array<{
+  id: SceneTransition;
+  name: string;
+  description: string;
+  accentColor: string;
+}> = [
+  {
+    id: "cut",
+    name: "Cut",
+    description: "No transition. Best for continuous thought.",
+    accentColor: "#a8a296"
+  },
+  {
+    id: "fade",
+    name: "Fade",
+    description: "Soft blend for a calm topic shift.",
+    accentColor: "#f4f0e8"
+  },
+  {
+    id: "slide",
+    name: "Slide",
+    description: "Clean panel wipe for structured explainers.",
+    accentColor: "#7dd3c7"
+  },
+  {
+    id: "scale_pop",
+    name: "Scale Pop",
+    description: "Quick punch-in flash for emphasis.",
+    accentColor: "#b6f36b"
+  },
+  {
+    id: "glow",
+    name: "Glow",
+    description: "Bright bloom flash for a reveal.",
+    accentColor: "#d9ff8c"
+  },
+  {
+    id: "burn",
+    name: "Fire Burn",
+    description: "Warm flame sweep for high-energy changes.",
+    accentColor: "#f97352"
+  },
+  {
+    id: "glitch",
+    name: "Glitch",
+    description: "Digital jump for tech, AI, or surprise moments.",
+    accentColor: "#ff6bcb"
+  },
+  {
+    id: "whip",
+    name: "Whip",
+    description: "Fast motion streak for pacing jumps.",
+    accentColor: "#7dd3c7"
+  },
+  {
+    id: "zoom_blur",
+    name: "Zoom Blur",
+    description: "Radial rush into the next section.",
+    accentColor: "#b6f36b"
+  }
 ];
 
 export const FILLER_WORDS = new Set([

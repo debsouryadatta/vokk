@@ -5,7 +5,9 @@ import Database from "better-sqlite3";
 import {
   AUTO_EDIT_PRESETS,
   BUILTIN_CAPTION_STYLES,
-  EXPORT_PRESETS
+  EXPORT_PRESETS,
+  SCENE_TRANSITIONS,
+  SCENE_VISUAL_FILTERS
 } from "../constants";
 import type {
   AutoEditPresetId,
@@ -21,6 +23,8 @@ import type {
   ProjectBundle,
   ProjectStatus,
   Scene,
+  SceneTransition,
+  SceneVisualFilter,
   Transcript,
   ZoomKeyframe
 } from "../types";
@@ -315,12 +319,12 @@ export const replaceScenes = transaction((projectId: string, scenes: Scene[]) =>
     `INSERT INTO scenes (
       id, project_id, scene_index, start_time, end_time, summary, broll_keyword,
       broll_search_query, broll_asset_path, broll_asset_type, broll_layout,
-      broll_position_x, broll_position_y, broll_zoom, broll_start_frame,
+      broll_position_x, broll_position_y, broll_zoom, broll_start_frame, visual_filter,
       transition_in, transition_out, ai_confidence, source
     ) VALUES (
       @id, @project_id, @scene_index, @start_time, @end_time, @summary, @broll_keyword,
       @broll_search_query, @broll_asset_path, @broll_asset_type, @broll_layout,
-      @broll_position_x, @broll_position_y, @broll_zoom, @broll_start_frame,
+      @broll_position_x, @broll_position_y, @broll_zoom, @broll_start_frame, @visual_filter,
       @transition_in, @transition_out, @ai_confidence, @source
     )`
   );
@@ -367,6 +371,57 @@ export const replaceZooms = transaction((projectId: string, zooms: ZoomKeyframe[
   );
   zooms.forEach((zoom) => insert.run(zoom));
 });
+
+export function updateSceneEffects(
+  projectId: string,
+  sceneId: string,
+  patch: Partial<Pick<Scene, "visual_filter" | "transition_in" | "transition_out">>
+) {
+  const database = getDb();
+  const existingRow = database
+    .prepare("SELECT * FROM scenes WHERE project_id = ? AND id = ?")
+    .get(projectId, sceneId);
+  if (!existingRow) return null;
+
+  const existing = mapScene(existingRow);
+  const visualFilter = normalizeVisualFilter(patch.visual_filter, existing.visual_filter);
+  const transitionIn = normalizeTransition(patch.transition_in, existing.transition_in);
+  const transitionOut = normalizeTransition(patch.transition_out, existing.transition_out);
+
+  database
+    .prepare(
+      `UPDATE scenes
+       SET visual_filter = @visualFilter,
+           transition_in = @transitionIn,
+           transition_out = @transitionOut,
+           source = 'user'
+       WHERE project_id = @projectId AND id = @sceneId`
+    )
+    .run({
+      projectId,
+      sceneId,
+      visualFilter,
+      transitionIn,
+      transitionOut
+    });
+
+  if (patch.transition_in && existing.scene_index > 0) {
+    database
+      .prepare(
+        `UPDATE scenes
+         SET transition_out = @transitionIn,
+             source = 'user'
+         WHERE project_id = @projectId AND scene_index = @previousIndex`
+      )
+      .run({
+        projectId,
+        previousIndex: existing.scene_index - 1,
+        transitionIn
+      });
+  }
+
+  return getScenes(projectId).find((scene) => scene.id === sceneId) ?? null;
+}
 
 export function updateCaption(projectId: string, captionId: string, patch: Partial<CaptionChunk>) {
   const existing = getDb()
@@ -477,6 +532,7 @@ function migrate(database: Database.Database) {
       broll_position_y REAL DEFAULT 50,
       broll_zoom TEXT DEFAULT 'none',
       broll_start_frame INTEGER DEFAULT 0,
+      visual_filter TEXT DEFAULT 'none',
       transition_in TEXT DEFAULT 'cut',
       transition_out TEXT DEFAULT 'cut',
       ai_confidence REAL,
@@ -573,6 +629,7 @@ function migrate(database: Database.Database) {
 
   ensureColumn(database, "caption_styles", "accent_font_family", "TEXT");
   ensureColumn(database, "projects", "caption_position_x_pct", "REAL DEFAULT 50");
+  ensureColumn(database, "scenes", "visual_filter", "TEXT DEFAULT 'none'");
   ensureColumn(database, "caption_styles", "accent_mode", "TEXT DEFAULT 'highlight'");
   ensureColumn(database, "caption_styles", "layout_style", "TEXT DEFAULT 'inline'");
   ensureColumn(database, "caption_styles", "style_tags", "TEXT DEFAULT '[]'");
@@ -727,6 +784,20 @@ function clampVolume(value: number) {
   return Math.min(1, Math.max(0, Math.round(value * 100) / 100));
 }
 
+function normalizeVisualFilter(value: unknown, fallback: SceneVisualFilter = "none"): SceneVisualFilter {
+  const stringValue = typeof value === "string" ? value : fallback;
+  return SCENE_VISUAL_FILTERS.some((filter) => filter.id === stringValue)
+    ? (stringValue as SceneVisualFilter)
+    : fallback;
+}
+
+function normalizeTransition(value: unknown, fallback: SceneTransition = "cut"): SceneTransition {
+  const stringValue = typeof value === "string" ? value : fallback;
+  return SCENE_TRANSITIONS.some((transition) => transition.id === stringValue)
+    ? (stringValue as SceneTransition)
+    : fallback;
+}
+
 function mapProject(row: unknown): Project {
   const value = row as Record<string, unknown>;
   return {
@@ -824,8 +895,9 @@ function mapScene(row: unknown): Scene {
     broll_position_y: Number(value.broll_position_y ?? 50),
     broll_zoom: (value.broll_zoom as Scene["broll_zoom"]) ?? "none",
     broll_start_frame: Number(value.broll_start_frame ?? 0),
-    transition_in: (value.transition_in as Scene["transition_in"]) ?? "cut",
-    transition_out: (value.transition_out as Scene["transition_out"]) ?? "cut",
+    visual_filter: normalizeVisualFilter(value.visual_filter),
+    transition_in: normalizeTransition(value.transition_in),
+    transition_out: normalizeTransition(value.transition_out),
     ai_confidence: nullableNumber(value.ai_confidence),
     source: (value.source as Scene["source"]) ?? "ai"
   };

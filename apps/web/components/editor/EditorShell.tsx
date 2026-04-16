@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Bot, Captions, Clapperboard, Music2, Palette, Scissors, Sparkles } from "lucide-react";
-import type { CaptionChunk, CaptionStyle, ExportPresetId, MusicTrack, Project, ProjectBundle } from "@vokk/shared";
+import type { CaptionChunk, CaptionStyle, ExportPresetId, MusicTrack, Project, ProjectBundle, Scene } from "@vokk/shared";
 import { EXPORT_PRESETS } from "@vokk/shared/constants";
 import { formatDuration } from "@/lib/format";
 import { CaptionEditor } from "./CaptionEditor";
@@ -114,6 +114,26 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
     if (response.ok) {
       const { project } = (await response.json()) as { project: Project };
       setBundle((current) => ({ ...current, project, exportUrl: null }));
+    }
+  }
+
+  async function updateSceneEffects(sceneId: string, patch: Partial<Pick<Scene, "visual_filter" | "transition_in">>) {
+    setBundle((current) => ({
+      ...current,
+      scenes: current.scenes.map((scene) => (scene.id === sceneId ? { ...scene, ...patch } : scene))
+    }));
+
+    const response = await fetch(`/api/projects/${bundle.project.id}/scenes/${sceneId}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(patch)
+    });
+
+    if (response.ok) {
+      const { scenes } = (await response.json()) as { scenes: Scene[] };
+      setBundle((current) => ({ ...current, scenes }));
+    } else {
+      await refresh();
     }
   }
 
@@ -268,7 +288,7 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
                 />
               </>
             ) : null}
-            {activeTab === "scenes" ? <SceneList scenes={bundle.scenes} /> : null}
+            {activeTab === "scenes" ? <SceneList scenes={bundle.scenes} onUpdateSceneEffects={updateSceneEffects} /> : null}
             {activeTab === "trim" ? <TrimPanel bundle={bundle} /> : null}
             {activeTab === "audio" ? <AudioPanel bundle={bundle} onMusicChange={updateMusicSettings} /> : null}
             {activeTab === "brand" ? <BrandPanel activeStyle={activeStyle} /> : null}

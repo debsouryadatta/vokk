@@ -1,20 +1,23 @@
 "use client";
 
 import { Scissors, StepBack, StepForward, ZoomIn } from "lucide-react";
+import type { CSSProperties } from "react";
 import type { ProjectBundle } from "@vokk/shared";
-import { formatDuration } from "@/lib/format";
+import { SCENE_TRANSITIONS, SCENE_VISUAL_FILTERS } from "@vokk/shared/constants";
+import { formatDuration, formatTime } from "@/lib/format";
 
 export function Timeline({ bundle }: { bundle: ProjectBundle }) {
   const duration = bundle.project.duration_seconds ?? 0;
   const markers = Array.from({ length: Math.min(Math.ceil(duration / 5) + 1, 24) }, (_, index) => index * 5);
+  const sceneTransitions = bundle.scenes.filter((scene) => scene.scene_index > 0 && scene.transition_in !== "cut");
 
   return (
     <footer className="timeline">
       <div className="timeline-rail">
         <div className="timeline-info">
-          <strong>Waveform</strong>
+          <strong>Edit map</strong>
           <span>
-            {formatDuration(duration)} · {bundle.cuts.length} suggested cuts
+            {formatDuration(duration)} · {bundle.scenes.length} scenes · {sceneTransitions.length} transitions
           </span>
         </div>
         <div className="timeline-tools">
@@ -36,6 +39,42 @@ export function Timeline({ bundle }: { bundle: ProjectBundle }) {
 
       <div className="waveform">
         {bundle.waveformUrl ? <img src={bundle.waveformUrl} alt="" /> : <div className="waveform-placeholder" />}
+        <div className="scene-segment-layer" aria-label="AI scene, filter, and transition map">
+          {bundle.scenes.map((scene) => {
+            const filter = SCENE_VISUAL_FILTERS.find((item) => item.id === scene.visual_filter) ?? SCENE_VISUAL_FILTERS[0];
+            return (
+              <span
+                className="scene-segment"
+                key={scene.id}
+                style={timelineSegmentStyle({
+                  left: duration ? (scene.start_time / duration) * 100 : 0,
+                  width: duration ? ((scene.end_time - scene.start_time) / duration) * 100 : 0,
+                  color: filter.accentColor
+                })}
+                title={`${formatTime(scene.start_time)} - ${formatTime(scene.end_time)} · ${filter.name}`}
+              >
+                <b>{String(scene.scene_index + 1).padStart(2, "0")}</b>
+              </span>
+            );
+          })}
+        </div>
+        <div className="transition-marker-layer" aria-label="AI transition markers">
+          {sceneTransitions.map((scene) => {
+            const transition =
+              SCENE_TRANSITIONS.find((item) => item.id === scene.transition_in) ?? SCENE_TRANSITIONS[0];
+            return (
+              <span
+                className="transition-marker"
+                key={scene.id}
+                style={transitionMarkerStyle({
+                  left: duration ? (scene.start_time / duration) * 100 : 0,
+                  color: transition.accentColor
+                })}
+                title={`${formatTime(scene.start_time)} · ${transition.name}`}
+              />
+            );
+          })}
+        </div>
         <div className="time-markers">
           {markers.map((marker) => (
             <span key={marker} style={{ left: duration ? `${(marker / duration) * 100}%` : "0%" }}>
@@ -56,4 +95,19 @@ export function Timeline({ bundle }: { bundle: ProjectBundle }) {
       </div>
     </footer>
   );
+}
+
+function timelineSegmentStyle(input: { left: number; width: number; color: string }): CSSProperties {
+  return {
+    left: `${input.left}%`,
+    width: `${Math.max(input.width, 0.8)}%`,
+    "--scene-color": input.color
+  } as CSSProperties;
+}
+
+function transitionMarkerStyle(input: { left: number; color: string }): CSSProperties {
+  return {
+    left: `${input.left}%`,
+    "--transition-color": input.color
+  } as CSSProperties;
 }

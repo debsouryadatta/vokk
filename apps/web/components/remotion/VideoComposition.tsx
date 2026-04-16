@@ -3,6 +3,7 @@ import type { CaptionChunk, CaptionStyle, Overlay, Project, Scene, ZoomKeyframe 
 import { DEFAULT_FPS } from "@vokk/shared/constants";
 import { CaptionOverlay } from "./CaptionOverlay";
 import { OverlayLayer } from "./OverlayLayer";
+import { SceneFilterOverlay, SceneTransitionOverlay, getSceneVideoFilter } from "./SceneEffects";
 
 export type VideoCompositionProps = {
   project: Project;
@@ -22,6 +23,7 @@ export function VideoComposition({
   captions,
   captionStyle,
   overlays,
+  scenes,
   zooms
 }: VideoCompositionProps) {
   const frame = useCurrentFrame();
@@ -50,7 +52,8 @@ export function VideoComposition({
             style={{
               width: "100%",
               height: "100%",
-              objectFit: "cover"
+              objectFit: "cover",
+              filter: getSceneVideoFilter(scenes, time)
             }}
           />
         ) : (
@@ -69,6 +72,7 @@ export function VideoComposition({
         )}
       </AbsoluteFill>
 
+      <SceneFilterOverlay scenes={scenes} time={time} />
       {musicSrc ? <Audio src={musicSrc} volume={project.bg_music_volume} /> : null}
       <OverlayLayer overlays={overlays} />
       <CaptionOverlay
@@ -78,6 +82,7 @@ export function VideoComposition({
         positionPct={project.caption_position_pct}
         fontSize={project.caption_font_size}
       />
+      <SceneTransitionOverlay scenes={scenes} time={time} />
     </AbsoluteFill>
   );
 }

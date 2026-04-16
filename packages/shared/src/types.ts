@@ -26,6 +26,24 @@ export type CaptionTextCase = "uppercase" | "title" | "lowercase";
 export type CaptionAnimation = "pop" | "slide-up" | "fade" | "bounce";
 export type CaptionAccentMode = "highlight" | "cursive" | "box" | "badge" | "underline" | "emoji";
 export type CaptionLayoutStyle = "inline" | "mixed_script" | "word_boxes" | "stacked" | "badge" | "spotlight";
+export type SceneTransition =
+  | "cut"
+  | "fade"
+  | "slide"
+  | "scale_pop"
+  | "glow"
+  | "burn"
+  | "glitch"
+  | "whip"
+  | "zoom_blur";
+export type SceneVisualFilter =
+  | "none"
+  | "clean_pop"
+  | "cinematic_warm"
+  | "teal_orange"
+  | "soft_glow"
+  | "mono_noir"
+  | "vhs";
 
 export type CaptionWord = {
   word: string;
@@ -121,8 +139,9 @@ export type Scene = {
   broll_position_y: number;
   broll_zoom: "none" | "in" | "out" | "ken_burns";
   broll_start_frame: number;
-  transition_in: "cut" | "fade" | "slide" | "scale_pop";
-  transition_out: "cut" | "fade" | "slide" | "scale_pop";
+  visual_filter: SceneVisualFilter;
+  transition_in: SceneTransition;
+  transition_out: SceneTransition;
   ai_confidence: number | null;
   source: "ai" | "user";
 };

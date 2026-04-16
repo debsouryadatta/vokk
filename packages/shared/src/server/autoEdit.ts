@@ -1,7 +1,23 @@
 import { randomUUID } from "node:crypto";
-import type { CaptionChunk, CaptionWord, Cut, Overlay, Project, Scene, ZoomKeyframe } from "../types";
+import type {
+  CaptionChunk,
+  CaptionWord,
+  Cut,
+  Overlay,
+  Project,
+  Scene,
+  SceneTransition,
+  SceneVisualFilter,
+  ZoomKeyframe
+} from "../types";
 import { roundTime } from "../captions";
 import { generateHookTitle, segmentScenesWithOpenAI } from "./openai";
+
+type SceneDraft = Pick<
+  Scene,
+  "start_time" | "end_time" | "summary" | "broll_keyword" | "broll_search_query"
+> &
+  Partial<Pick<Scene, "visual_filter" | "transition_in" | "transition_out">>;
 
 export async function createDraftLayers(project: Project, words: CaptionWord[], captions: CaptionChunk[]) {
   const transcript = words.map((word) => word.word).join(" ");
@@ -10,9 +26,13 @@ export async function createDraftLayers(project: Project, words: CaptionWord[], 
     segmentScenesWithOpenAI(words)
   ]);
 
-  const scenes = (aiScenes?.length ? aiScenes : makeHeuristicScenes(project, words)).map((scene, index) =>
-    normalizeScene(project.id, scene, index)
-  );
+  const sceneDrafts = aiScenes?.length ? aiScenes : makeHeuristicScenes(project, words);
+  const scenes = sceneDrafts.map((scene, index) => normalizeScene(project, scene, sceneDrafts[index - 1], index));
+
+  for (let index = 1; index < scenes.length; index += 1) {
+    scenes[index - 1].transition_out = scenes[index].transition_in;
+  }
+  if (scenes.at(-1)) scenes[scenes.length - 1].transition_out = "cut";
 
   return {
     scenes,
@@ -22,9 +42,9 @@ export async function createDraftLayers(project: Project, words: CaptionWord[], 
   };
 }
 
-function makeHeuristicScenes(project: Project, words: CaptionWord[]) {
+function makeHeuristicScenes(project: Project, words: CaptionWord[]): SceneDraft[] {
   const duration = project.duration_seconds || Math.max(words.at(-1)?.end ?? 12, 12);
-  const scenes: Array<Pick<Scene, "start_time" | "end_time" | "summary" | "broll_keyword" | "broll_search_query">> = [];
+  const scenes: SceneDraft[] = [];
   const target = 6;
 
   for (let start = 0; start < duration; start += target) {
@@ -45,13 +65,16 @@ function makeHeuristicScenes(project: Project, words: CaptionWord[]) {
 }
 
 function normalizeScene(
-  projectId: string,
-  scene: Pick<Scene, "start_time" | "end_time" | "summary" | "broll_keyword" | "broll_search_query">,
+  project: Project,
+  scene: SceneDraft,
+  previousScene: SceneDraft | undefined,
   index: number
 ): Scene {
+  const transitionIn = index === 0 ? "cut" : normalizeTransition(scene.transition_in, pickBoundaryTransition(scene, previousScene, index, project));
+
   return {
     id: randomUUID(),
-    project_id: projectId,
+    project_id: project.id,
     scene_index: index,
     start_time: roundTime(scene.start_time),
     end_time: roundTime(Math.max(scene.end_time, scene.start_time + 1)),
@@ -65,11 +88,126 @@ function normalizeScene(
     broll_position_y: 50,
     broll_zoom: "none",
     broll_start_frame: 0,
-    transition_in: "cut",
-    transition_out: "fade",
+    visual_filter: normalizeVisualFilter(scene.visual_filter, pickSceneFilter(scene, index, project)),
+    transition_in: transitionIn,
+    transition_out: normalizeTransition(scene.transition_out, transitionIn),
     ai_confidence: 0.62,
     source: "ai"
   };
+}
+
+function pickSceneFilter(scene: SceneDraft, index: number, project: Project): SceneVisualFilter {
+  const text = `${scene.summary} ${scene.broll_keyword ?? ""} ${scene.broll_search_query ?? ""}`.toLowerCase();
+
+  if (project.auto_edit_preset === "minimal_podcast") {
+    return index % 3 === 0 ? "cinematic_warm" : "none";
+  }
+
+  if (/\b(ai|code|data|tech|software|system|algorithm|automation|digital)\b/.test(text)) {
+    return index % 2 === 0 ? "teal_orange" : "clean_pop";
+  }
+
+  if (/\b(old|memory|history|past|retro|archive|before)\b/.test(text)) {
+    return "vhs";
+  }
+
+  if (/\b(risk|mistake|problem|warning|fail|cost|hard|dark)\b/.test(text)) {
+    return "mono_noir";
+  }
+
+  if (/\b(growth|launch|win|result|future|idea|reveal|secret|magic)\b/.test(text)) {
+    return project.auto_edit_preset === "hype_launch" ? "soft_glow" : "clean_pop";
+  }
+
+  const rotation: SceneVisualFilter[] =
+    project.auto_edit_preset === "hype_launch"
+      ? ["clean_pop", "soft_glow", "cinematic_warm"]
+      : ["clean_pop", "cinematic_warm", "teal_orange", "none"];
+
+  return rotation[index % rotation.length];
+}
+
+function pickBoundaryTransition(
+  scene: SceneDraft,
+  previousScene: SceneDraft | undefined,
+  index: number,
+  project: Project
+): SceneTransition {
+  if (!previousScene) return "cut";
+
+  const previousKeyword = (previousScene.broll_keyword ?? "").toLowerCase();
+  const nextKeyword = (scene.broll_keyword ?? "").toLowerCase();
+  const summaryShift = hasMeaningfulShift(previousScene.summary, scene.summary);
+  const timingGap = Math.abs(scene.start_time - previousScene.end_time);
+  const shouldTransition = timingGap > 0.2 || summaryShift || (previousKeyword && nextKeyword && previousKeyword !== nextKeyword);
+
+  if (!shouldTransition) return "cut";
+
+  if (project.auto_edit_preset === "minimal_podcast") {
+    return index % 3 === 0 ? "fade" : "cut";
+  }
+
+  const energetic: SceneTransition[] =
+    project.auto_edit_preset === "hype_launch"
+      ? ["glow", "burn", "whip", "glitch", "zoom_blur"]
+      : ["fade", "glow", "whip", "zoom_blur", "slide", "scale_pop"];
+
+  return energetic[index % energetic.length];
+}
+
+function hasMeaningfulShift(previousSummary: string, nextSummary: string) {
+  const previousWords = contentWords(previousSummary);
+  const nextWords = contentWords(nextSummary);
+  if (previousWords.size === 0 || nextWords.size === 0) return true;
+
+  let overlap = 0;
+  for (const word of nextWords) {
+    if (previousWords.has(word)) overlap += 1;
+  }
+
+  return overlap / Math.min(previousWords.size, nextWords.size) < 0.35;
+}
+
+function contentWords(value: string) {
+  const stop = new Set(["this", "that", "with", "from", "about", "your", "have", "will", "just", "when", "what"]);
+  return new Set(
+    value
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((word) => word.length > 4 && !stop.has(word))
+  );
+}
+
+function normalizeVisualFilter(value: unknown, fallback: SceneVisualFilter): SceneVisualFilter {
+  const allowed: SceneVisualFilter[] = [
+    "none",
+    "clean_pop",
+    "cinematic_warm",
+    "teal_orange",
+    "soft_glow",
+    "mono_noir",
+    "vhs"
+  ];
+  return typeof value === "string" && allowed.includes(value as SceneVisualFilter)
+    ? (value as SceneVisualFilter)
+    : fallback;
+}
+
+function normalizeTransition(value: unknown, fallback: SceneTransition): SceneTransition {
+  const allowed: SceneTransition[] = [
+    "cut",
+    "fade",
+    "slide",
+    "scale_pop",
+    "glow",
+    "burn",
+    "glitch",
+    "whip",
+    "zoom_blur"
+  ];
+  return typeof value === "string" && allowed.includes(value as SceneTransition)
+    ? (value as SceneTransition)
+    : fallback;
 }
 
 function makeHookOverlay(projectId: string, title: string, durationSeconds: number): Overlay {

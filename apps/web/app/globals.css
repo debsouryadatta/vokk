@@ -864,6 +864,50 @@ h2 {
   font-size: 11px;
 }
 
+.scene-effect-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.82fr);
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.scene-effect-row label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.scene-effect-row label > span {
+  margin-top: 0;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.scene-effect-row select {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--effect-color, var(--line-strong)) 62%, transparent);
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--paper);
+  font-size: 12px;
+  font-weight: 800;
+  outline: none;
+}
+
+.scene-effect-row select:focus {
+  border-color: var(--effect-color, var(--accent));
+}
+
+.scene-effect-row select:disabled {
+  cursor: default;
+  opacity: 0.48;
+}
+
 .cut-row,
 .music-row {
   display: grid;
@@ -1343,6 +1387,50 @@ h2 {
     #10100e;
 }
 
+.scene-segment-layer,
+.transition-marker-layer {
+  position: absolute;
+  inset: 8px 8px 28px;
+  pointer-events: none;
+}
+
+.scene-segment {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+  border-left: 1px solid color-mix(in srgb, var(--scene-color, var(--accent)) 86%, transparent);
+  border-radius: 5px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--scene-color, var(--accent)) 28%, transparent), transparent 72%),
+    rgba(0, 0, 0, 0.1);
+}
+
+.scene-segment b {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  color: color-mix(in srgb, var(--scene-color, var(--accent)) 86%, var(--paper));
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.transition-marker {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 18px;
+  border-left: 1px solid color-mix(in srgb, var(--transition-color, var(--accent)) 86%, transparent);
+  border-right: 1px solid color-mix(in srgb, var(--transition-color, var(--accent)) 86%, transparent);
+  border-radius: 999px;
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--transition-color, var(--accent)) 58%, transparent), transparent 62%),
+    rgba(255, 255, 255, 0.05);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--transition-color, var(--accent)) 36%, transparent);
+  transform: translateX(-50%);
+}
+
 .time-markers {
   position: absolute;
   inset: 0;
@@ -1438,7 +1526,8 @@ h2 {
 
   .preset-grid,
   .style-grid,
-  .segmented-control {
+  .segmented-control,
+  .scene-effect-row {
     grid-template-columns: 1fr;
   }
 

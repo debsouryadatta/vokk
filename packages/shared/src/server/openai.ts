@@ -4,7 +4,8 @@ import { env } from "./env";
 type SceneDraft = Pick<
   Scene,
   "start_time" | "end_time" | "summary" | "broll_keyword" | "broll_search_query"
->;
+> &
+  Partial<Pick<Scene, "visual_filter" | "transition_in" | "transition_out">>;
 
 export async function generateHookTitle(transcript: string) {
   const key = env("OPENAI_API_KEY");
@@ -49,8 +50,13 @@ export async function segmentScenesWithOpenAI(words: CaptionWord[]) {
       {
         role: "user",
         content:
-          "Return JSON array: [{start_time,end_time,summary,broll_keyword,broll_search_query}]. " +
-          "Keep scenes 3-8 seconds when possible and avoid mid-thought cuts. Transcript:\n" +
+          "Return JSON array: [{start_time,end_time,summary,broll_keyword,broll_search_query,visual_filter,transition_in,transition_out}]. " +
+          "Keep scenes 3-8 seconds when possible and avoid mid-thought cuts. " +
+          "Allowed visual_filter values: none, clean_pop, cinematic_warm, teal_orange, soft_glow, mono_noir, vhs. " +
+          "Allowed transition values: cut, fade, slide, scale_pop, glow, burn, glitch, whip, zoom_blur. " +
+          "Use transition_in to decide whether the boundary before this scene deserves a transition; use cut for continuous thoughts and for the first scene. " +
+          "Use glow, burn, glitch, whip, and zoom_blur sparingly at strong topic, emotion, or energy changes. " +
+          "Mirror each scene's transition_in into the previous scene's transition_out when it represents the same boundary. Transcript:\n" +
           transcript.slice(0, 12000)
       }
     ]
