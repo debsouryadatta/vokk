@@ -1,11 +1,13 @@
 import path from "node:path";
 import { bundle } from "@remotion/bundler";
-import { renderMedia, selectComposition } from "@remotion/renderer";
+import { makeCancelSignal, renderMedia, selectComposition } from "@remotion/renderer";
 import { exportWithFfmpeg } from "@vokk/shared/server/ffmpeg";
 import { getCuts, getProject, getProjectBundle, updateProjectExport, updateProjectStatus } from "@vokk/shared/server/db";
 import { env, getRepoRoot } from "@vokk/shared/server/env";
 import { projectPaths } from "@vokk/shared/server/files";
 import type { RenderExportJob } from "@vokk/shared";
+
+const REMOTION_PROGRESS_LOG_STEP = 0.05;
 
 export async function renderExportJob(data: RenderExportJob) {
   const project = getProject(data.projectId);
@@ -70,14 +72,42 @@ async function renderWithRemotion(projectId: string, outputPath: string) {
     inputProps
   });
 
-  await renderMedia({
-    composition,
-    serveUrl,
-    codec: "h264",
-    outputLocation: outputPath,
-    inputProps,
-    concurrency: Number(env("REMOTION_CONCURRENCY", "4"))
-  });
+  const timeoutSeconds = Number(env("REMOTION_EXPORT_TIMEOUT_SECONDS", "120"));
+  const cancelRender = makeCancelSignal();
+  let timedOut = false;
+  let lastLoggedProgress = -REMOTION_PROGRESS_LOG_STEP;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    console.warn(`Remotion export for ${projectId} exceeded ${timeoutSeconds}s; falling back to FFmpeg.`);
+    cancelRender.cancel();
+  }, timeoutSeconds * 1000);
+
+  try {
+    await renderMedia({
+      composition,
+      serveUrl,
+      codec: "h264",
+      outputLocation: outputPath,
+      inputProps,
+      concurrency: Number(env("REMOTION_CONCURRENCY", "2")),
+      cancelSignal: cancelRender.cancelSignal,
+      onProgress: ({ progress, renderedFrames }) => {
+        if (progress === 1 || progress - lastLoggedProgress >= REMOTION_PROGRESS_LOG_STEP) {
+          lastLoggedProgress = progress;
+          console.log(
+            `Remotion export ${projectId}: ${Math.round(progress * 100)}% (${renderedFrames}/${composition.durationInFrames} frames)`
+          );
+        }
+      }
+    });
+  } catch (error) {
+    if (timedOut) {
+      throw new Error(`Remotion export timed out after ${timeoutSeconds}s.`);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 async function bundleRemotion(entryPoint: string) {
