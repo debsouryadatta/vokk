@@ -155,6 +155,7 @@ h2 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 8px;
   min-height: 42px;
   padding: 0 18px;
   border-radius: 8px;
@@ -709,6 +710,60 @@ h2 {
   transform: none;
 }
 
+.export-progress-status {
+  display: grid;
+  gap: 5px;
+  width: 190px;
+  min-height: 42px;
+  padding: 7px 10px;
+  border: 1px solid rgba(182, 243, 107, 0.32);
+  border-radius: 8px;
+  background: rgba(182, 243, 107, 0.08);
+}
+
+.export-progress-copy {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.export-progress-copy strong,
+.export-progress-copy span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.export-progress-copy strong {
+  color: var(--paper);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.export-progress-copy span {
+  flex: 0 0 auto;
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.export-progress-track {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(244, 240, 232, 0.13);
+}
+
+.export-progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), var(--cyan));
+  transition: width 220ms ease;
+}
+
 .editor-main {
   display: grid;
   grid-template-columns: minmax(340px, 430px) minmax(0, 1fr);
@@ -933,6 +988,11 @@ h2 {
 
 .review-score svg {
   color: var(--accent);
+}
+
+.review-score.is-loading {
+  border-color: rgba(182, 243, 107, 0.42);
+  background: rgba(182, 243, 107, 0.1);
 }
 
 .review-list {
@@ -2363,6 +2423,59 @@ h2 {
   border-radius: 8px;
   background: #050505;
   box-shadow: 0 28px 80px rgba(0, 0, 0, 0.45);
+}
+
+.player-frame.has-media-warning {
+  border-color: rgba(255, 107, 107, 0.46);
+}
+
+.preview-media-warning {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 9px;
+  padding: 26px;
+  background:
+    linear-gradient(180deg, rgba(255, 107, 107, 0.13), rgba(5, 5, 5, 0) 46%),
+    rgba(5, 5, 5, 0.88);
+  color: var(--paper);
+  text-align: center;
+}
+
+.preview-media-warning-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border: 1px solid rgba(255, 107, 107, 0.46);
+  border-radius: 8px;
+  background: rgba(255, 107, 107, 0.1);
+  color: var(--danger);
+}
+
+.preview-media-warning strong {
+  max-width: 260px;
+  font-size: 15px;
+  font-weight: 950;
+}
+
+.preview-media-warning span {
+  max-width: 280px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.45;
+}
+
+.preview-media-warning .tool-button {
+  margin-top: 5px;
+}
+
+.player-frame.has-media-warning .safe-guide {
+  opacity: 0.16;
 }
 
 .aspect-9-16 {

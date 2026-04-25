@@ -1,22 +1,27 @@
 "use client";
 
 import { Player } from "@remotion/player";
-import { ExternalLink, ImageIcon, Play, RotateCcw } from "lucide-react";
+import { AlertTriangle, ImageIcon, Play, RefreshCw, RotateCcw } from "lucide-react";
 import { getEditedDuration } from "@vokk/shared";
 import type { CaptionStyle, ExportPresetId, ProjectBundle } from "@vokk/shared";
 import { DEFAULT_FPS, EXPORT_PRESETS } from "@vokk/shared/constants";
-import { exportDownloadFileName } from "@/lib/download";
 import { formatDuration } from "@/lib/format";
 import { VideoComposition } from "@/components/remotion/VideoComposition";
 
 export function RightPanel({
   bundle,
   captionStyle,
+  sourceVideoMissing,
+  onSourceVideoError,
+  onCheckSourceVideo,
   onExportPresetChange,
   onCaptionPositionChange
 }: {
   bundle: ProjectBundle;
   captionStyle?: CaptionStyle;
+  sourceVideoMissing: boolean;
+  onSourceVideoError: () => void;
+  onCheckSourceVideo: () => void | Promise<void>;
   onExportPresetChange: (presetId: ExportPresetId) => void;
   onCaptionPositionChange: (patch: { captionPositionXPct: number; captionPositionPct: number }) => void;
 }) {
@@ -34,19 +39,15 @@ export function RightPanel({
           <h2>Preview</h2>
           <span>{formatDuration(editedDuration)}</span>
         </div>
-        <div className="preview-actions">
-          {bundle.exportUrl ? (
-            <a className="tool-button" href={bundle.exportUrl} download={exportDownloadFileName(bundle.project.title)}>
-              <ExternalLink size={16} />
-              Final MP4
-            </a>
-          ) : null}
-        </div>
       </div>
 
       <div className="preview-workspace">
         <div className="player-stage">
-          <div className={`player-frame aspect-${bundle.project.aspect_ratio.replace(":", "-")}`}>
+          <div
+            className={`player-frame aspect-${bundle.project.aspect_ratio.replace(":", "-")} ${
+              sourceVideoMissing ? "has-media-warning" : ""
+            }`}
+          >
             <Player
               component={VideoComposition}
               inputProps={{
@@ -58,7 +59,8 @@ export function RightPanel({
                 overlays: bundle.overlays,
                 scenes: bundle.scenes,
                 cuts: bundle.cuts,
-                zooms: bundle.zooms
+                zooms: bundle.zooms,
+                onVideoError: onSourceVideoError
               }}
               durationInFrames={durationInFrames}
               fps={DEFAULT_FPS}
@@ -67,6 +69,19 @@ export function RightPanel({
               controls
               style={{ width: "100%", height: "100%" }}
             />
+            {sourceVideoMissing ? (
+              <div className="preview-media-warning" role="status" aria-live="polite">
+                <div className="preview-media-warning-icon">
+                  <AlertTriangle size={21} />
+                </div>
+                <strong>Source video unavailable</strong>
+                <span>The original file is missing from local storage, so the preview cannot play it.</span>
+                <button className="tool-button" type="button" onClick={onCheckSourceVideo}>
+                  <RefreshCw size={14} />
+                  Check again
+                </button>
+              </div>
+            ) : null}
             <div className="safe-guide safe-guide-top" />
             <div className="safe-guide safe-guide-bottom" />
           </div>

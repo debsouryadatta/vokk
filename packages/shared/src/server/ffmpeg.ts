@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import { promisify } from "node:util";
 import { buildPlaybackSegments, normalizeAppliedCuts } from "../cuts";
@@ -63,7 +63,8 @@ export async function exportWithFfmpeg(
   presetId: ExportPresetId,
   bgMusicPath: string | null = null,
   bgMusicVolume = 0.12,
-  cuts: Cut[] = []
+  cuts: Cut[] = [],
+  onProgress?: (progress: number) => void
 ) {
   const preset = EXPORT_PRESETS.find((item) => item.id === presetId) ?? EXPORT_PRESETS[0];
   const vf = [
@@ -76,30 +77,61 @@ export async function exportWithFfmpeg(
   const hasAppliedCuts = normalizeAppliedCuts(cuts, inputDuration).length > 0;
 
   if (hasAppliedCuts) {
-    await exportTrimmedWithFfmpeg(inputPath, outputPath, vf, bgMusicPath, bgMusicVolume, cuts, inputDuration);
+    await exportTrimmedWithFfmpeg(inputPath, outputPath, vf, bgMusicPath, bgMusicVolume, cuts, inputDuration, onProgress);
     return;
   }
 
   if (bgMusicPath && fs.existsSync(bgMusicPath)) {
-    await run(ffmpegPath(), [
+    await runFfmpeg(
+      [
+        "-y",
+        "-i",
+        inputPath,
+        "-stream_loop",
+        "-1",
+        "-i",
+        bgMusicPath,
+        "-filter_complex",
+        [
+          `[0:v]${vf}[v]`,
+          `[0:a]volume=1[a0]`,
+          `[1:a]volume=${Math.min(1, Math.max(0, bgMusicVolume))}[a1]`,
+          "[a0][a1]amix=inputs=2:duration=first:dropout_transition=2[a]"
+        ].join(";"),
+        "-map",
+        "[v]",
+        "-map",
+        "[a]",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-movflags",
+        "+faststart",
+        "-shortest",
+        outputPath
+      ],
+      inputDuration,
+      onProgress
+    );
+    return;
+  }
+
+  await runFfmpeg(
+    [
       "-y",
       "-i",
       inputPath,
-      "-stream_loop",
-      "-1",
-      "-i",
-      bgMusicPath,
-      "-filter_complex",
-      [
-        `[0:v]${vf}[v]`,
-        `[0:a]volume=1[a0]`,
-        `[1:a]volume=${Math.min(1, Math.max(0, bgMusicVolume))}[a1]`,
-        "[a0][a1]amix=inputs=2:duration=first:dropout_transition=2[a]"
-      ].join(";"),
-      "-map",
-      "[v]",
-      "-map",
-      "[a]",
+      "-vf",
+      vf,
       "-c:v",
       "libx264",
       "-preset",
@@ -114,34 +146,11 @@ export async function exportWithFfmpeg(
       "192k",
       "-movflags",
       "+faststart",
-      "-shortest",
       outputPath
-    ]);
-    return;
-  }
-
-  await run(ffmpegPath(), [
-    "-y",
-    "-i",
-    inputPath,
-    "-vf",
-    vf,
-    "-c:v",
-    "libx264",
-    "-preset",
-    "veryfast",
-    "-crf",
-    "18",
-    "-pix_fmt",
-    "yuv420p",
-    "-c:a",
-    "aac",
-    "-b:a",
-    "192k",
-    "-movflags",
-    "+faststart",
-    outputPath
-  ]);
+    ],
+    inputDuration,
+    onProgress
+  );
 }
 
 async function exportTrimmedWithFfmpeg(
@@ -151,12 +160,14 @@ async function exportTrimmedWithFfmpeg(
   bgMusicPath: string | null,
   bgMusicVolume: number,
   cuts: Cut[],
-  inputDuration: number
+  inputDuration: number,
+  onProgress?: (progress: number) => void
 ) {
   const segments = buildPlaybackSegments(inputDuration, cuts);
   if (segments.length === 0) {
     throw new Error("No playable video remains after trims.");
   }
+  const outputDuration = segments.reduce((total, segment) => total + (segment.sourceEnd - segment.sourceStart), 0);
 
   const segmentFilters = segments.flatMap((segment, index) => [
     `[0:v]trim=start=${formatFfmpegTime(segment.sourceStart)}:end=${formatFfmpegTime(segment.sourceEnd)},setpts=PTS-STARTPTS,${videoFilter}[v${index}]`,
@@ -166,26 +177,61 @@ async function exportTrimmedWithFfmpeg(
   const concatFilter = `${concatInputs}concat=n=${segments.length}:v=1:a=1[vbase][abase]`;
 
   if (bgMusicPath && fs.existsSync(bgMusicPath)) {
-    await run(ffmpegPath(), [
+    await runFfmpeg(
+      [
+        "-y",
+        "-i",
+        inputPath,
+        "-stream_loop",
+        "-1",
+        "-i",
+        bgMusicPath,
+        "-filter_complex",
+        [
+          ...segmentFilters,
+          concatFilter,
+          `[abase]volume=1[a0]`,
+          `[1:a]volume=${Math.min(1, Math.max(0, bgMusicVolume))}[a1]`,
+          "[a0][a1]amix=inputs=2:duration=first:dropout_transition=2[a]"
+        ].join(";"),
+        "-map",
+        "[vbase]",
+        "-map",
+        "[a]",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-movflags",
+        "+faststart",
+        "-shortest",
+        outputPath
+      ],
+      outputDuration,
+      onProgress
+    );
+    return;
+  }
+
+  await runFfmpeg(
+    [
       "-y",
       "-i",
       inputPath,
-      "-stream_loop",
-      "-1",
-      "-i",
-      bgMusicPath,
       "-filter_complex",
-      [
-        ...segmentFilters,
-        concatFilter,
-        `[abase]volume=1[a0]`,
-        `[1:a]volume=${Math.min(1, Math.max(0, bgMusicVolume))}[a1]`,
-        "[a0][a1]amix=inputs=2:duration=first:dropout_transition=2[a]"
-      ].join(";"),
+      [...segmentFilters, concatFilter].join(";"),
       "-map",
       "[vbase]",
       "-map",
-      "[a]",
+      "[abase]",
       "-c:v",
       "libx264",
       "-preset",
@@ -200,38 +246,83 @@ async function exportTrimmedWithFfmpeg(
       "192k",
       "-movflags",
       "+faststart",
-      "-shortest",
       outputPath
-    ]);
-    return;
+    ],
+    outputDuration,
+    onProgress
+  );
+}
+
+function runFfmpeg(args: string[], durationSeconds: number, onProgress?: (progress: number) => void) {
+  const ffmpegArgs = onProgress ? withProgressArgs(args) : args;
+
+  return new Promise<void>((resolve, reject) => {
+    const child = spawn(ffmpegPath(), ffmpegArgs, { stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    let progressBuffer = "";
+
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk: string) => {
+      stderr += chunk;
+
+      if (!onProgress || durationSeconds <= 0) return;
+
+      progressBuffer += chunk;
+      const lines = progressBuffer.split(/\r?\n/);
+      progressBuffer = lines.pop() ?? "";
+
+      for (const line of lines) {
+        const progress = parseFfmpegProgressLine(line, durationSeconds);
+        if (progress !== null) onProgress(progress);
+      }
+    });
+
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) {
+        onProgress?.(1);
+        resolve();
+        return;
+      }
+
+      reject(new Error(`ffmpeg exited with code ${code ?? "unknown"}${stderr ? `:\n${stderr.slice(-4000)}` : ""}`));
+    });
+  });
+}
+
+function withProgressArgs(args: string[]) {
+  const nextArgs = [...args];
+  const insertAt = nextArgs[0] === "-y" ? 1 : 0;
+  nextArgs.splice(insertAt, 0, "-progress", "pipe:2", "-nostats");
+  return nextArgs;
+}
+
+function parseFfmpegProgressLine(line: string, durationSeconds: number) {
+  if (line === "progress=end") return 1;
+
+  const [key, rawValue] = line.split("=");
+  if (!rawValue || rawValue === "N/A") return null;
+
+  if (key === "out_time_ms" || key === "out_time_us") {
+    return clampProgress(Number(rawValue) / 1_000_000 / durationSeconds);
   }
 
-  await run(ffmpegPath(), [
-    "-y",
-    "-i",
-    inputPath,
-    "-filter_complex",
-    [...segmentFilters, concatFilter].join(";"),
-    "-map",
-    "[vbase]",
-    "-map",
-    "[abase]",
-    "-c:v",
-    "libx264",
-    "-preset",
-    "veryfast",
-    "-crf",
-    "18",
-    "-pix_fmt",
-    "yuv420p",
-    "-c:a",
-    "aac",
-    "-b:a",
-    "192k",
-    "-movflags",
-    "+faststart",
-    outputPath
-  ]);
+  if (key === "out_time") {
+    return clampProgress(parseTimestamp(rawValue) / durationSeconds);
+  }
+
+  return null;
+}
+
+function parseTimestamp(value: string) {
+  const match = value.match(/^(\d+):(\d+):(\d+(?:\.\d+)?)$/);
+  if (!match) return 0;
+  return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
+}
+
+function clampProgress(value: number) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.min(1, Math.max(0, value));
 }
 
 function formatFfmpegTime(time: number) {

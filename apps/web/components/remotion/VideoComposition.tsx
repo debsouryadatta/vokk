@@ -29,6 +29,7 @@ export type VideoCompositionProps = {
   scenes: Scene[];
   cuts: Cut[];
   zooms: ZoomKeyframe[];
+  onVideoError?: () => void;
 };
 
 export function VideoComposition({
@@ -40,7 +41,8 @@ export function VideoComposition({
   overlays,
   scenes,
   cuts,
-  zooms
+  zooms,
+  onVideoError
 }: VideoCompositionProps) {
   const frame = useCurrentFrame();
   const outputTime = frame / DEFAULT_FPS;
@@ -68,6 +70,7 @@ export function VideoComposition({
           <SegmentedPreviewVideo
             src={videoSrc}
             segments={segments}
+            onVideoError={onVideoError}
             style={{
               width: "100%",
               height: "100%",
@@ -111,10 +114,12 @@ export function VideoComposition({
 function SegmentedPreviewVideo({
   src,
   segments,
+  onVideoError,
   style
 }: {
   src: string;
   segments: PlaybackSegment[];
+  onVideoError?: () => void;
   style: CSSProperties;
 }) {
   return (
@@ -128,6 +133,7 @@ function SegmentedPreviewVideo({
           <ResilientPreviewVideo
             src={src}
             trimBefore={Math.max(0, Math.round(segment.sourceStart * DEFAULT_FPS))}
+            onVideoError={onVideoError}
             style={style}
           />
         </Sequence>
@@ -150,8 +156,8 @@ function BrollLayer({
       {scenes
         .filter((scene) => scene.broll_asset_url && scene.broll_asset_type && scene.broll_asset_type !== "none")
         .flatMap((scene) => {
-          const brollStart = scene.broll_start_time ?? scene.start_time;
-          const brollEnd = scene.broll_end_time ?? scene.end_time;
+          const brollStart = scene.start_time;
+          const brollEnd = scene.end_time;
           const clips = sourceRangeToOutputSegments(segments, brollStart, brollEnd);
           const active = sourceTime >= brollStart && sourceTime < brollEnd;
           const progress =
@@ -192,7 +198,17 @@ function BrollLayer({
   );
 }
 
-function ResilientPreviewVideo({ src, trimBefore, style }: { src: string; trimBefore: number; style: CSSProperties }) {
+function ResilientPreviewVideo({
+  src,
+  trimBefore,
+  onVideoError,
+  style
+}: {
+  src: string;
+  trimBefore: number;
+  onVideoError?: () => void;
+  style: CSSProperties;
+}) {
   const frame = useCurrentFrame();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const latestFrameRef = useRef(frame);
@@ -287,6 +303,7 @@ function ResilientPreviewVideo({ src, trimBefore, style }: { src: string; trimBe
       onSeeking={resetPaintWatch}
       onStalled={resetPaintWatch}
       onWaiting={resetPaintWatch}
+      onError={onVideoError}
       style={style}
     />
   );

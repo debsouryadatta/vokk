@@ -110,6 +110,8 @@ export type Project = {
   status: ProjectStatus;
   original_path: string | null;
   export_path: string | null;
+  export_progress_pct: number;
+  export_progress_label: string | null;
   thumbnail_path: string | null;
   duration_seconds: number | null;
   aspect_ratio: ExportAspectRatio;
@@ -267,6 +269,8 @@ export type ProjectBundle = {
   bgMusicUrl: string | null;
   exportUrl: string | null;
   thumbnailUrl: string | null;
+  thumbnailFrameCount: number;
+  stockBrollAvailable: boolean;
 };
 
 export type ProcessVideoJob = {

@@ -30,7 +30,7 @@ import type {
   ZoomKeyframe
 } from "../types";
 import { ensureDataDirs, fileExists, getDataDir, projectPaths, resolveInsideData } from "./files";
-import { getRepoRoot } from "./env";
+import { env, getRepoRoot } from "./env";
 
 let db: Database.Database | null = null;
 
@@ -116,11 +116,24 @@ export function getProjectBundle(projectId: string): ProjectBundle | null {
     waveformUrl: fileExists(paths.waveform) ? `/api/projects/${project.id}/media/waveform` : null,
     videoUrl: fileExists(project.original_path) ? `/api/projects/${project.id}/media/original` : null,
     bgMusicUrl: fileExists(project.bg_music_path) ? `/api/projects/${project.id}/media/music` : null,
-    exportUrl: fileExists(project.export_path) ? `/api/projects/${project.id}/media/export` : null,
+    exportUrl:
+      project.status === "exported" && fileExists(project.export_path)
+        ? `/api/projects/${project.id}/media/export`
+        : null,
     thumbnailUrl: fileExists(project.thumbnail_path)
       ? `/api/projects/${project.id}/media/thumbnail?v=${encodeURIComponent(project.thumbnail_path ?? "")}`
-      : null
+      : null,
+    thumbnailFrameCount: countFrameImages(paths.framesDir),
+    stockBrollAvailable: Boolean(env("PEXELS_API_KEY"))
   };
+}
+
+function countFrameImages(framesDir: string) {
+  if (!fs.existsSync(framesDir)) return 0;
+  return fs
+    .readdirSync(framesDir)
+    .filter((file) => /\.(jpe?g|png|webp)$/i.test(file))
+    .length;
 }
 
 export function getCaptionStyles() {
@@ -249,6 +262,32 @@ export function updateProjectStatus(projectId: string, status: ProjectStatus, er
     .run(status, errorMessage, projectId);
 }
 
+export function startProjectExport(projectId: string) {
+  getDb()
+    .prepare(
+      `UPDATE projects
+       SET status = 'exporting',
+           export_progress_pct = 0,
+           export_progress_label = 'Queued export',
+           error_message = NULL
+       WHERE id = ?`
+    )
+    .run(projectId);
+}
+
+export function updateProjectExportProgress(projectId: string, progressPct: number, label: string | null = null) {
+  getDb()
+    .prepare(
+      `UPDATE projects
+       SET status = 'exporting',
+           export_progress_pct = ?,
+           export_progress_label = COALESCE(?, export_progress_label),
+           error_message = NULL
+       WHERE id = ?`
+    )
+    .run(clampExportProgress(progressPct), label, projectId);
+}
+
 export function updateProjectDuration(projectId: string, durationSeconds: number) {
   getDb()
     .prepare("UPDATE projects SET duration_seconds = ? WHERE id = ?")
@@ -257,7 +296,15 @@ export function updateProjectDuration(projectId: string, durationSeconds: number
 
 export function updateProjectExport(projectId: string, exportPath: string) {
   getDb()
-    .prepare("UPDATE projects SET status = 'exported', export_path = ?, error_message = NULL WHERE id = ?")
+    .prepare(
+      `UPDATE projects
+       SET status = 'exported',
+           export_path = ?,
+           export_progress_pct = 100,
+           export_progress_label = 'Export complete',
+           error_message = NULL
+       WHERE id = ?`
+    )
     .run(exportPath, projectId);
 }
 
@@ -266,6 +313,8 @@ export function markProjectDraftChanged(projectId: string) {
     .prepare(
       `UPDATE projects
        SET export_path = NULL,
+           export_progress_pct = 0,
+           export_progress_label = NULL,
            status = CASE WHEN status = 'exported' THEN 'ready' ELSE status END
        WHERE id = ?`
     )
@@ -294,6 +343,8 @@ export function updateProjectExportPreset(projectId: string, exportPresetId: Exp
        SET export_preset = @exportPreset,
            aspect_ratio = @aspectRatio,
            export_path = NULL,
+           export_progress_pct = 0,
+           export_progress_label = NULL,
            status = CASE WHEN status = 'exported' THEN 'ready' ELSE status END
        WHERE id = @projectId`
     )
@@ -340,6 +391,8 @@ export function updateProjectMusic(projectId: string, input: {
        SET bg_music_path = @bgMusicPath,
            bg_music_volume = @bgMusicVolume,
            export_path = NULL,
+           export_progress_pct = 0,
+           export_progress_label = NULL,
            status = CASE WHEN status = 'exported' THEN 'ready' ELSE status END
        WHERE id = @projectId`
     )
@@ -573,6 +626,8 @@ export function updateSceneBroll(
     .prepare(
       `UPDATE projects
        SET export_path = NULL,
+           export_progress_pct = 0,
+           export_progress_label = NULL,
            status = CASE WHEN status = 'exported' THEN 'ready' ELSE status END
        WHERE id = ?`
     )
@@ -613,6 +668,8 @@ function migrate(database: Database.Database) {
       status TEXT DEFAULT 'uploading',
       original_path TEXT,
       export_path TEXT,
+      export_progress_pct REAL DEFAULT 0,
+      export_progress_label TEXT,
       thumbnail_path TEXT,
       duration_seconds REAL,
       aspect_ratio TEXT DEFAULT '9:16',
@@ -800,6 +857,8 @@ function migrate(database: Database.Database) {
 
   ensureColumn(database, "caption_styles", "accent_font_family", "TEXT");
   ensureColumn(database, "projects", "thumbnail_path", "TEXT");
+  ensureColumn(database, "projects", "export_progress_pct", "REAL DEFAULT 0");
+  ensureColumn(database, "projects", "export_progress_label", "TEXT");
   ensureColumn(database, "projects", "caption_position_x_pct", "REAL DEFAULT 50");
   ensureColumn(database, "scenes", "visual_filter", "TEXT DEFAULT 'none'");
   ensureColumn(database, "scenes", "needs_broll", "INTEGER DEFAULT 0");
@@ -1046,14 +1105,13 @@ function normalizeBrollIntent(value: unknown, fallback: BrollIntent = "none"): B
 }
 
 function normalizeBrollWindow(existing: Scene, patch: Partial<Scene>) {
-  const nextStart = "broll_start_time" in patch ? nullableFiniteNumber(patch.broll_start_time) : existing.broll_start_time;
-  const nextEnd = "broll_end_time" in patch ? nullableFiniteNumber(patch.broll_end_time) : existing.broll_end_time;
-  if (nextStart === null || nextEnd === null) return { start: nextStart, end: nextEnd };
+  const nextNeedsBroll = normalizeNeedsBroll(existing, patch);
+  if (!nextNeedsBroll) return { start: null, end: null };
 
-  const start = roundSceneTime(Math.min(Math.max(nextStart, existing.start_time), existing.end_time));
-  const end = roundSceneTime(Math.min(Math.max(nextEnd, start + 0.35), existing.end_time));
-  if (end - start < 0.35) return { start: null, end: null };
-  return { start, end };
+  return {
+    start: roundSceneTime(existing.start_time),
+    end: roundSceneTime(existing.end_time)
+  };
 }
 
 function normalizeBrollLayout(value: unknown, fallback: Scene["broll_layout"] = "rounded") {
@@ -1072,6 +1130,8 @@ function mapProject(row: unknown): Project {
     status: value.status as ProjectStatus,
     original_path: nullableString(value.original_path),
     export_path: nullableString(value.export_path),
+    export_progress_pct: clampExportProgress(Number(value.export_progress_pct ?? 0)),
+    export_progress_label: nullableString(value.export_progress_label),
     thumbnail_path: nullableString(value.thumbnail_path),
     duration_seconds: nullableNumber(value.duration_seconds),
     aspect_ratio: (value.aspect_ratio as Project["aspect_ratio"]) ?? "9:16",
@@ -1254,10 +1314,9 @@ function nullableNumber(value: unknown) {
   return value === null || value === undefined ? null : Number(value);
 }
 
-function nullableFiniteNumber(value: unknown) {
-  if (value === null || value === undefined) return null;
-  const number = Number(value);
-  return Number.isFinite(number) ? number : null;
+function clampExportProgress(value: number) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.min(100, Math.max(0, Math.round(value)));
 }
 
 function roundSceneTime(value: number) {

@@ -180,12 +180,7 @@ function normalizeScene(
 ): Scene {
   const suggestedTransition = pickBoundaryTransition(scene, previousScene, index, project);
   const normalizedTransition = normalizeTransition(scene.transition_in, suggestedTransition);
-  const transitionIn =
-    index === 0
-      ? "cut"
-      : normalizedTransition === "cut" && suggestedTransition !== "cut"
-        ? suggestedTransition
-        : normalizedTransition;
+  const transitionIn = index === 0 ? "cut" : normalizedTransition;
   const brollWindow = normalizeBrollWindow(scene);
 
   return {
@@ -346,27 +341,9 @@ function normalizeBrollIntent(value: unknown): Scene["broll_intent"] {
 function normalizeBrollWindow(scene: SceneDraft) {
   const start = roundTime(scene.start_time);
   const end = roundTime(Math.max(scene.end_time, scene.start_time + 1));
-  const rawStart = toFiniteNumber(scene.broll_start_time);
-  const rawEnd = toFiniteNumber(scene.broll_end_time);
-
-  if (rawStart !== null && rawEnd !== null && rawEnd - rawStart >= 0.45) {
-    return {
-      start: roundTime(Math.min(Math.max(rawStart, start), end - 0.35)),
-      end: roundTime(Math.min(Math.max(rawEnd, rawStart + 0.45), end))
-    };
-  }
 
   if (!scene.needs_broll) return { start: null, end: null };
-
-  const duration = end - start;
-  if (duration <= 2.4) return { start, end };
-
-  const leadRoom = Math.min(0.55, duration * 0.16);
-  const brollDuration = Math.min(duration - leadRoom - 0.15, Math.max(1.8, duration * 0.62));
-  return {
-    start: roundTime(start + leadRoom),
-    end: roundTime(start + leadRoom + brollDuration)
-  };
+  return { start, end };
 }
 
 function shouldUseHeuristicBroll(index: number, sceneCount: number, duration: number, summary: string) {
@@ -375,12 +352,6 @@ function shouldUseHeuristicBroll(index: number, sceneCount: number, duration: nu
   if (/\b(show|look|see|example|imagine|result|screen|demo|build|create)\b/.test(text)) return true;
   if (/\b(api|code|data|automation|workflow|tool|system|agent|software|ai)\b/.test(text)) return index % 2 === 0;
   return index % 3 === 1;
-}
-
-function toFiniteNumber(value: unknown) {
-  if (value === null || value === undefined) return null;
-  const number = Number(value);
-  return Number.isFinite(number) ? number : null;
 }
 
 export function createSilenceCuts(projectId: string, words: CaptionWord[]): Cut[] {

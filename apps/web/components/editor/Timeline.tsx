@@ -2,8 +2,8 @@
 
 import { Scissors, StepBack, StepForward, ZoomIn } from "lucide-react";
 import type { CSSProperties } from "react";
-import { getEditedDuration } from "@vokk/shared";
-import type { ProjectBundle, SceneTransition } from "@vokk/shared";
+import { getEditedDuration, getVisualTransitionBoundaries } from "@vokk/shared";
+import type { ProjectBundle } from "@vokk/shared";
 import { SCENE_TRANSITIONS, SCENE_VISUAL_FILTERS } from "@vokk/shared/constants";
 import { formatDuration, formatTime } from "@/lib/format";
 
@@ -11,9 +11,7 @@ export function Timeline({ bundle }: { bundle: ProjectBundle }) {
   const duration = bundle.project.duration_seconds ?? 0;
   const editedDuration = getEditedDuration(duration, bundle.cuts);
   const markers = Array.from({ length: Math.min(Math.ceil(duration / 5) + 1, 24) }, (_, index) => index * 5);
-  const sceneTransitions = bundle.scenes
-    .map((scene, index) => ({ scene, transition: getBoundaryTransition(bundle.scenes, index) }))
-    .filter(({ scene, transition }) => scene.scene_index > 0 && transition !== "cut");
+  const sceneTransitions = getVisualTransitionBoundaries(bundle.scenes);
 
   return (
     <footer className="timeline">
@@ -63,18 +61,18 @@ export function Timeline({ bundle }: { bundle: ProjectBundle }) {
           })}
         </div>
         <div className="transition-marker-layer" aria-label="AI transition markers">
-          {sceneTransitions.map(({ scene, transition: transitionId }) => {
+          {sceneTransitions.map(({ scene, transition: transitionId, time }) => {
             const transition =
               SCENE_TRANSITIONS.find((item) => item.id === transitionId) ?? SCENE_TRANSITIONS[0];
             return (
               <span
                 className="transition-marker"
-                key={scene.id}
+                key={`${scene.id}-${time}`}
                 style={transitionMarkerStyle({
-                  left: duration ? (scene.start_time / duration) * 100 : 0,
+                  left: duration ? (time / duration) * 100 : 0,
                   color: transition.accentColor
                 })}
-                title={`${formatTime(scene.start_time)} · ${transition.name}`}
+                title={`${formatTime(time)} · ${transition.name}`}
               />
             );
           })}
@@ -99,13 +97,6 @@ export function Timeline({ bundle }: { bundle: ProjectBundle }) {
       </div>
     </footer>
   );
-}
-
-function getBoundaryTransition(scenes: ProjectBundle["scenes"], index: number): SceneTransition {
-  const scene = scenes[index];
-  if (!scene || scene.scene_index === 0) return "cut";
-  if (scene.transition_in !== "cut") return scene.transition_in;
-  return scenes[index - 1]?.transition_out ?? "cut";
 }
 
 function timelineSegmentStyle(input: { left: number; width: number; color: string }): CSSProperties {

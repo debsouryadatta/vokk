@@ -3,7 +3,7 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import type { CaptionWord, DraftRegenerateTarget, Project } from "@vokk/shared";
 import { wordsToCaptionChunks } from "@vokk/shared/captions";
-import { createSilenceCuts, createZooms, refreshScenePacing } from "@vokk/shared/server/autoEdit";
+import { createScenePlan, createSilenceCuts, createZooms } from "@vokk/shared/server/autoEdit";
 import { musicVolumeForPreset, pickAutoMusicTrack } from "@vokk/shared/server/autoMusic";
 import { autoPlaceBroll } from "@vokk/shared/server/broll";
 import {
@@ -22,11 +22,12 @@ import {
   updateProjectMusic,
   updateProjectThumbnail
 } from "@vokk/shared/server/db";
+import { env } from "@vokk/shared/server/env";
 import { projectPaths } from "@vokk/shared/server/files";
 
 export const runtime = "nodejs";
 
-const TARGETS: DraftRegenerateTarget[] = ["captions", "broll", "pacing", "music", "thumbnail"];
+const TARGETS: DraftRegenerateTarget[] = ["captions", "pacing", "broll", "music", "thumbnail"];
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
@@ -49,7 +50,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     for (const target of targets) {
       if (target === "captions") regenerateCaptions(project);
       if (target === "broll") await regenerateBroll(project);
-      if (target === "pacing") regeneratePacing(project);
+      if (target === "pacing") await regeneratePacing(project);
       if (target === "music") regenerateMusic(project);
       if (target === "thumbnail") regenerateThumbnail(project);
     }
@@ -95,6 +96,10 @@ function regenerateCaptions(project: Project) {
 }
 
 async function regenerateBroll(project: Project) {
+  if (!env("PEXELS_API_KEY")) {
+    throw new Error("Pexels API key is not configured, so automatic B-roll cannot run.");
+  }
+
   const scenes = getScenes(project.id);
   if (scenes.length === 0) {
     throw new Error("No scenes are available for B-roll regeneration.");
@@ -105,17 +110,14 @@ async function regenerateBroll(project: Project) {
   markProjectDraftChanged(project.id);
 }
 
-function regeneratePacing(project: Project) {
+async function regeneratePacing(project: Project) {
   const captions = getCaptions(project.id);
   const words = getTranscript(project.id)?.word_timestamps ?? captionsToWords(captions);
   if (words.length === 0 && captions.length === 0) {
     throw new Error("No captions or transcript are available for pacing regeneration.");
   }
 
-  const scenes = getScenes(project.id);
-  if (scenes.length > 0) {
-    replaceScenes(project.id, refreshScenePacing(project, scenes));
-  }
+  if (words.length > 0) replaceScenes(project.id, await createScenePlan(project, words));
   replaceCuts(project.id, createSilenceCuts(project.id, words));
   replaceZooms(project.id, createZooms(project.id, captions));
   markProjectDraftChanged(project.id);

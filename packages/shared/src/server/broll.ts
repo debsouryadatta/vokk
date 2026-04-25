@@ -5,6 +5,8 @@ import type { Project, Scene, StockAsset } from "../types";
 import { env } from "./env";
 import { projectPaths } from "./files";
 
+const BROLL_DURATION_TOLERANCE_SECONDS = 0.05;
+
 type PexelsVideoFile = {
   id: number;
   quality: string;
@@ -46,12 +48,14 @@ export type SearchStockAssetsInput = {
   type: "video" | "image";
   orientation?: "portrait" | "landscape" | "square";
   perPage?: number;
+  timeoutMs?: number;
 };
 
 export async function searchStockAssets(input: SearchStockAssetsInput): Promise<StockAsset[]> {
   const key = env("PEXELS_API_KEY");
   const query = input.query.trim();
   if (!key || !query) return [];
+  if (input.timeoutMs !== undefined && input.timeoutMs <= 0) return [];
 
   const params = new URLSearchParams({
     query,
@@ -64,9 +68,14 @@ export async function searchStockAssets(input: SearchStockAssetsInput): Promise<
       ? `https://api.pexels.com/videos/search?${params.toString()}`
       : `https://api.pexels.com/v1/search?${params.toString()}`;
 
-  const response = await fetch(endpoint, {
-    headers: { authorization: key }
-  });
+  const response = await fetchWithTimeout(
+    endpoint,
+    {
+      headers: { authorization: key }
+    },
+    input.timeoutMs ?? envNumber("PEXELS_SEARCH_TIMEOUT_MS", 8000)
+  ).catch(() => null);
+  if (!response) return [];
   if (!response.ok) return [];
 
   const json = (await response.json()) as { videos?: PexelsVideo[]; photos?: PexelsPhoto[] };
@@ -82,14 +91,19 @@ export async function autoPlaceBroll(project: Project, scenes: Scene[]) {
 
   const selectedIds = new Set(selectScenesForBroll(project, scenes).map((scene) => scene.id));
   const nextScenes: Scene[] = [];
+  const deadline = Date.now() + envNumber("AUTO_BROLL_TIMEOUT_MS", 45000);
 
   for (const scene of scenes) {
     if (!selectedIds.has(scene.id) || !scene.broll_search_query) {
       nextScenes.push(clearAutoBroll(scene));
       continue;
     }
+    if (Date.now() >= deadline) {
+      nextScenes.push(clearAutoBroll(scene));
+      continue;
+    }
 
-    const assets = await searchSceneAssets(project, scene);
+    const assets = await searchSceneAssets(project, scene, deadline);
     const asset = pickBestAsset(project, scene, assets);
     if (!asset) {
       nextScenes.push(clearAutoBroll(scene));
@@ -119,18 +133,20 @@ export async function autoPlaceBroll(project: Project, scenes: Scene[]) {
   return nextScenes;
 }
 
-async function searchSceneAssets(project: Project, scene: Scene) {
+async function searchSceneAssets(project: Project, scene: Scene, deadline: number) {
   const orientation = project.aspect_ratio === "16:9" ? "landscape" : "portrait";
   const queries = buildSearchQueries(scene);
   const assets: StockAsset[] = [];
   const seen = new Set<string>();
 
   for (const query of queries) {
+    if (Date.now() >= deadline) break;
     const results = await searchStockAssets({
       query,
       type: "video",
       orientation,
-      perPage: 8
+      perPage: 8,
+      timeoutMs: remainingTimeout(deadline, envNumber("PEXELS_SEARCH_TIMEOUT_MS", 8000))
     });
 
     for (const asset of results) {
@@ -147,7 +163,11 @@ async function searchSceneAssets(project: Project, scene: Scene) {
 }
 
 export async function downloadStockAsset(projectId: string, sceneId: string, asset: StockAsset) {
-  const response = await fetch(asset.download_url);
+  const response = await fetchWithTimeout(
+    asset.download_url,
+    {},
+    envNumber("PEXELS_DOWNLOAD_TIMEOUT_MS", 20000)
+  );
   if (!response.ok) {
     throw new Error("B-roll download failed.");
   }
@@ -202,7 +222,7 @@ function selectScenesForBroll(project: Project, scenes: Scene[]) {
   );
   const aiRequested = scenes
     .filter((scene) => scene.needs_broll && Boolean(scene.broll_search_query))
-    .filter((scene) => scene.scene_index > 0 || (scene.broll_start_time ?? 0) >= 1.2)
+    .filter((scene) => scene.scene_index > 0)
     .sort((a, b) => scoreScene(b, b.scene_index) - scoreScene(a, a.scene_index));
 
   if (aiRequested.length > 0) {
@@ -267,6 +287,8 @@ function clearAutoBroll(scene: Scene): Scene {
     broll_reason: scene.broll_reason ?? "Kept as camera footage for pacing.",
     broll_asset_path: null,
     broll_asset_type: "none",
+    broll_start_time: null,
+    broll_end_time: null,
     broll_layout: "fullscreen"
   };
 }
@@ -301,28 +323,12 @@ function buildSearchQueries(scene: Scene) {
 function normalizeBrollWindow(scene: Scene) {
   const sceneStart = scene.start_time;
   const sceneEnd = Math.max(scene.end_time, scene.start_time + 1);
-  const explicitStart = finiteNumber(scene.broll_start_time);
-  const explicitEnd = finiteNumber(scene.broll_end_time);
-
-  if (explicitStart !== null && explicitEnd !== null && explicitEnd - explicitStart >= 0.45) {
-    const start = Math.min(Math.max(explicitStart, sceneStart), sceneEnd - 0.35);
-    const end = Math.min(Math.max(explicitEnd, start + 0.45), sceneEnd);
-    return { start: roundTime(start), end: roundTime(end) };
-  }
-
-  const duration = sceneEnd - sceneStart;
-  if (duration <= 2.4) return { start: roundTime(sceneStart), end: roundTime(sceneEnd) };
-
-  const leadRoom = Math.min(0.55, duration * 0.16);
-  const brollDuration = Math.min(duration - leadRoom - 0.15, Math.max(1.8, duration * 0.62));
-  return {
-    start: roundTime(sceneStart + leadRoom),
-    end: roundTime(sceneStart + leadRoom + brollDuration)
-  };
+  return { start: roundTime(sceneStart), end: roundTime(sceneEnd) };
 }
 
 function pickBestAsset(project: Project, scene: Scene, assets: StockAsset[]) {
   return assets
+    .filter((asset) => isStockAssetLongEnoughForScene(asset, scene))
     .map((asset) => ({
       asset,
       score: scoreAssetForScene(project, scene, asset)
@@ -436,12 +442,58 @@ function contentWords(value: string) {
   );
 }
 
-function finiteNumber(value: unknown) {
-  if (value === null || value === undefined) return null;
-  const number = Number(value);
-  return Number.isFinite(number) ? number : null;
+export function getSceneSegmentDuration(scene: Pick<Scene, "start_time" | "end_time">) {
+  return Math.max(0, roundTime(scene.end_time) - roundTime(scene.start_time));
+}
+
+export function isVideoDurationLongEnoughForScene(
+  durationSeconds: number | null | undefined,
+  scene: Pick<Scene, "start_time" | "end_time">
+) {
+  return (
+    Number.isFinite(durationSeconds) &&
+    Number(durationSeconds) + BROLL_DURATION_TOLERANCE_SECONDS >= getSceneSegmentDuration(scene)
+  );
+}
+
+export function isStockAssetLongEnoughForScene(asset: StockAsset, scene: Pick<Scene, "start_time" | "end_time">) {
+  if (asset.type !== "video") return true;
+  if (asset.duration_seconds === null) return true;
+  return isVideoDurationLongEnoughForScene(asset.duration_seconds, scene);
+}
+
+export function shortBrollDurationMessage(
+  scene: Pick<Scene, "start_time" | "end_time">,
+  durationSeconds?: number | null
+) {
+  const sceneDuration = getSceneSegmentDuration(scene);
+  const duration = Number(durationSeconds);
+  if (Number.isFinite(duration)) {
+    return `This B-roll is ${duration.toFixed(1)}s, but the scene is ${sceneDuration.toFixed(1)}s. Choose a video that covers the full scene.`;
+  }
+
+  return `This B-roll is shorter than the ${sceneDuration.toFixed(1)}s scene. Choose a video that covers the full scene.`;
 }
 
 function roundTime(value: number) {
   return Math.round(value * 100) / 100;
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function remainingTimeout(deadline: number, fallback: number) {
+  return Math.max(0, Math.min(fallback, deadline - Date.now()));
+}
+
+function envNumber(name: string, fallback: number) {
+  const value = Number(env(name));
+  return Number.isFinite(value) && value > 0 ? value : fallback;
 }

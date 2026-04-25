@@ -1,13 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import { Bot, ImageIcon, Search, SlidersHorizontal, Trash2, Upload, VideoIcon, WandSparkles } from "lucide-react";
-import type { Scene, SceneTransition, StockAsset } from "@vokk/shared";
+import { getBoundaryTransition } from "@vokk/shared";
+import type { Scene, StockAsset } from "@vokk/shared";
 import { SCENE_TRANSITIONS, SCENE_VISUAL_FILTERS } from "@vokk/shared/constants";
 import { formatTime } from "@/lib/format";
 
 type SceneEffectsPatch = Partial<Pick<Scene, "visual_filter" | "transition_in">>;
 type PickerTab = "ai" | "video" | "image";
+type SceneToast = { tone: "info" | "success" | "error"; title: string; message?: string };
 const TRANSITION_CHOICES = SCENE_TRANSITIONS.filter((transition) => transition.id !== "fade" && transition.id !== "slide");
+const BROLL_DURATION_TOLERANCE_SECONDS = 0.05;
 
 export function SceneList({
   projectId,
@@ -16,7 +19,8 @@ export function SceneList({
   onUpdateSceneBroll,
   onUpdateSceneEffects,
   onApplyFilterToAll,
-  onAutoBroll
+  onAutoBroll,
+  onShowToast
 }: {
   projectId: string;
   scenes: Scene[];
@@ -25,6 +29,7 @@ export function SceneList({
   onUpdateSceneEffects: (sceneId: string, patch: SceneEffectsPatch) => void;
   onApplyFilterToAll: (visualFilter: Scene["visual_filter"]) => Promise<void>;
   onAutoBroll: () => Promise<void>;
+  onShowToast: (toast: SceneToast) => void;
 }) {
   const [openSceneId, setOpenSceneId] = useState<string | null>(scenes[0]?.id ?? null);
   const [isAutoPicking, setIsAutoPicking] = useState(false);
@@ -149,6 +154,7 @@ export function SceneList({
                     onScenesChange={onScenesChange}
                     onUpdateSceneBroll={onUpdateSceneBroll}
                     onAutoBroll={runAutoBroll}
+                    onShowToast={onShowToast}
                   />
                 ) : null}
               </div>
@@ -165,13 +171,15 @@ function AssetPicker({
   scene,
   onScenesChange,
   onUpdateSceneBroll,
-  onAutoBroll
+  onAutoBroll,
+  onShowToast
 }: {
   projectId: string;
   scene: Scene;
   onScenesChange: (scenes: Scene[]) => void;
   onUpdateSceneBroll: (sceneId: string, patch: Partial<Scene>) => void;
   onAutoBroll: () => Promise<void>;
+  onShowToast: (toast: SceneToast) => void;
 }) {
   const initialTab: PickerTab = scene.broll_asset_type === "image" ? "image" : "ai";
   const [tab, setTab] = useState<PickerTab>(initialTab);
@@ -181,7 +189,6 @@ function AssetPicker({
   const [isSearching, setIsSearching] = useState(false);
   const [isApplying, setIsApplying] = useState<string | null>(null);
   const assetType = tab === "image" ? "image" : "video";
-  const timing = useMemo(() => getSceneTiming(scene), [scene]);
 
   useEffect(() => {
     setQuery(scene.broll_search_query ?? "");
@@ -200,21 +207,52 @@ function AssetPicker({
   }
 
   async function applyAsset(asset: StockAsset) {
-    setIsApplying(asset.id);
-    const response = await fetch(`/api/projects/${projectId}/assets/apply`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ sceneId: scene.id, asset })
-    });
-    if (response.ok) {
-      const json = (await response.json()) as { scenes: Scene[] };
-      onScenesChange(json.scenes);
+    if (assetIsTooShortForScene(asset, scene)) {
+      onShowToast({
+        tone: "error",
+        title: "B-roll is too short",
+        message: shortBrollMessage(scene, asset.duration_seconds)
+      });
+      return;
     }
-    setIsApplying(null);
+
+    setIsApplying(asset.id);
+    try {
+      const response = await fetch(`/api/projects/${projectId}/assets/apply`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sceneId: scene.id, asset })
+      });
+      if (response.ok) {
+        const json = (await response.json()) as { scenes: Scene[] };
+        onScenesChange(json.scenes);
+      } else {
+        const json = (await response.json().catch(() => ({}))) as { error?: string };
+        onShowToast({
+          tone: "error",
+          title: "B-roll was not added",
+          message: json.error ?? "Choose a video that covers the full scene."
+        });
+      }
+    } finally {
+      setIsApplying(null);
+    }
   }
 
   async function uploadAsset(file: File | null) {
     if (!file || tab === "ai") return;
+    if (assetType === "video") {
+      const duration = await readVideoDuration(file);
+      if (duration !== null && !videoDurationCoversScene(duration, scene)) {
+        onShowToast({
+          tone: "error",
+          title: "B-roll is too short",
+          message: shortBrollMessage(scene, duration)
+        });
+        return;
+      }
+    }
+
     const formData = new FormData();
     formData.set("sceneId", scene.id);
     formData.set("type", assetType);
@@ -226,17 +264,14 @@ function AssetPicker({
     if (response.ok) {
       const json = (await response.json()) as { scenes: Scene[] };
       onScenesChange(json.scenes);
+    } else {
+      const json = (await response.json().catch(() => ({}))) as { error?: string };
+      onShowToast({
+        tone: "error",
+        title: "B-roll was not added",
+        message: json.error ?? "Choose a video that covers the full scene."
+      });
     }
-  }
-
-  function updateWindow(patch: Partial<Pick<Scene, "broll_start_time" | "broll_end_time">>) {
-    const nextStart = patch.broll_start_time ?? scene.broll_start_time ?? scene.start_time;
-    const nextEnd = patch.broll_end_time ?? scene.broll_end_time ?? scene.end_time;
-    onUpdateSceneBroll(scene.id, {
-      needs_broll: true,
-      broll_start_time: nextStart,
-      broll_end_time: Math.max(nextStart + 0.35, nextEnd)
-    });
   }
 
   return (
@@ -319,7 +354,9 @@ function AssetPicker({
           <SlidersHorizontal size={14} />
           <strong>B-roll controls</strong>
         </div>
-        <div className="full-frame-note">Full-frame cover</div>
+        <div className="full-frame-note">
+          Full scene {formatTime(scene.start_time)} - {formatTime(scene.end_time)}
+        </div>
         <div className="mini-segmented">
           {(["none", "in", "out", "ken_burns"] as const).map((zoom) => (
             <button
@@ -332,28 +369,6 @@ function AssetPicker({
             </button>
           ))}
         </div>
-        <label className="range-control">
-          <span>Start {formatTime(timing.start)}</span>
-          <input
-            type="range"
-            min={scene.start_time}
-            max={Math.max(scene.start_time, timing.maxStart)}
-            step="0.1"
-            value={timing.start}
-            onChange={(event) => updateWindow({ broll_start_time: Number(event.target.value) })}
-          />
-        </label>
-        <label className="range-control">
-          <span>End {formatTime(timing.end)}</span>
-          <input
-            type="range"
-            min={Math.min(scene.end_time, timing.minEnd)}
-            max={scene.end_time}
-            step="0.1"
-            value={timing.end}
-            onChange={(event) => updateWindow({ broll_end_time: Number(event.target.value) })}
-          />
-        </label>
       </div>
     </div>
   );
@@ -407,22 +422,9 @@ function EffectChoiceGroup({
   );
 }
 
-function getSceneTiming(scene: Scene) {
-  const start = scene.broll_start_time ?? scene.start_time;
-  const end = scene.broll_end_time ?? scene.end_time;
-  return {
-    start: Math.min(Math.max(start, scene.start_time), scene.end_time),
-    end: Math.min(Math.max(end, scene.start_time + 0.35), scene.end_time),
-    maxStart: Math.max(scene.start_time, scene.end_time - 0.35),
-    minEnd: Math.min(scene.end_time, start + 0.35)
-  };
-}
-
 function brollWindowLabel(scene: Scene) {
   if (!scene.needs_broll && !scene.broll_asset_path) return "No B-roll";
-  const start = scene.broll_start_time ?? scene.start_time;
-  const end = scene.broll_end_time ?? scene.end_time;
-  return `${formatTime(start)} - ${formatTime(end)}`;
+  return `${formatTime(scene.start_time)} - ${formatTime(scene.end_time)}`;
 }
 
 function intentLabel(intent: Scene["broll_intent"]) {
@@ -433,13 +435,53 @@ function intentLabel(intent: Scene["broll_intent"]) {
   return "B-roll";
 }
 
-function getBoundaryTransition(scenes: Scene[], index: number): SceneTransition {
-  const scene = scenes[index];
-  if (!scene || scene.scene_index === 0) return "cut";
-  if (scene.transition_in !== "cut") return scene.transition_in;
-  return scenes[index - 1]?.transition_out ?? "cut";
-}
-
 function effectSelectStyle(color: string): CSSProperties {
   return { "--effect-color": color } as CSSProperties;
+}
+
+function assetIsTooShortForScene(asset: StockAsset, scene: Scene) {
+  if (asset.type !== "video" || asset.duration_seconds === null) return false;
+  return !videoDurationCoversScene(asset.duration_seconds, scene);
+}
+
+function videoDurationCoversScene(durationSeconds: number, scene: Scene) {
+  return Number.isFinite(durationSeconds) && durationSeconds + BROLL_DURATION_TOLERANCE_SECONDS >= sceneDuration(scene);
+}
+
+function shortBrollMessage(scene: Scene, durationSeconds?: number | null) {
+  const duration = Number(durationSeconds);
+  const requiredDuration = sceneDuration(scene);
+  if (Number.isFinite(duration)) {
+    return `This B-roll is ${duration.toFixed(1)}s, but the scene is ${requiredDuration.toFixed(1)}s. Choose a video that covers the full scene.`;
+  }
+
+  return `Choose a video that covers the full ${requiredDuration.toFixed(1)}s scene.`;
+}
+
+function sceneDuration(scene: Scene) {
+  return Math.max(0, scene.end_time - scene.start_time);
+}
+
+function readVideoDuration(file: File) {
+  return new Promise<number | null>((resolve) => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement("video");
+
+    const cleanup = () => {
+      video.removeAttribute("src");
+      URL.revokeObjectURL(url);
+    };
+
+    video.preload = "metadata";
+    video.onloadedmetadata = () => {
+      const duration = Number.isFinite(video.duration) ? video.duration : null;
+      cleanup();
+      resolve(duration);
+    };
+    video.onerror = () => {
+      cleanup();
+      resolve(null);
+    };
+    video.src = url;
+  });
 }

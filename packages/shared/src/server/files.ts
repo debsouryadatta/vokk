@@ -40,12 +40,23 @@ export function projectPaths(projectId: string) {
 }
 
 export function resolveInsideData(relativeOrAbsolutePath: string) {
-  if (path.isAbsolute(relativeOrAbsolutePath)) return relativeOrAbsolutePath;
+  if (path.isAbsolute(relativeOrAbsolutePath)) {
+    if (fs.existsSync(relativeOrAbsolutePath)) return relativeOrAbsolutePath;
+
+    const dataSegment = `${path.sep}data${path.sep}`;
+    const dataSegmentIndex = relativeOrAbsolutePath.lastIndexOf(dataSegment);
+    if (dataSegmentIndex >= 0) {
+      const dataRelativePath = relativeOrAbsolutePath.slice(dataSegmentIndex + dataSegment.length);
+      return path.join(getDataDir(), dataRelativePath);
+    }
+
+    return relativeOrAbsolutePath;
+  }
   return path.join(getRepoRoot(), relativeOrAbsolutePath);
 }
 
 export function fileExists(filePath: string | null | undefined) {
-  return Boolean(filePath && fs.existsSync(filePath));
+  return Boolean(filePath && fs.existsSync(resolveInsideData(filePath)));
 }
 
 export function extensionForUpload(name: string) {

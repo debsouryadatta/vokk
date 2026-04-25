@@ -1,9 +1,10 @@
 import { AbsoluteFill, interpolate } from "remotion";
 import type { CSSProperties } from "react";
+import { getVisualTransitionBoundaries } from "@vokk/shared";
 import type { Scene, SceneTransition, SceneVisualFilter } from "@vokk/shared";
 import { SCENE_TRANSITIONS, SCENE_VISUAL_FILTERS } from "@vokk/shared/constants";
 
-const TRANSITION_DURATION_SECONDS = 0.58;
+const TRANSITION_DURATION_SECONDS = 0.34;
 const SCENE_TIME_EPSILON_SECONDS = 1 / 120;
 
 type ActiveTransition = {
@@ -90,13 +91,9 @@ export function getTransition(transitionId: SceneTransition) {
 }
 
 function getActiveTransition(scenes: Scene[], time: number): ActiveTransition | null {
-  for (let index = 0; index < scenes.length; index += 1) {
-    const scene = scenes[index];
-    const transition = getBoundaryTransition(scenes, index);
-    if (!scene || scene.scene_index === 0 || transition === "cut") continue;
-
-    const start = scene.start_time - TRANSITION_DURATION_SECONDS / 2;
-    const end = scene.start_time + TRANSITION_DURATION_SECONDS / 2;
+  for (const boundary of getVisualTransitionBoundaries(scenes)) {
+    const start = boundary.time - TRANSITION_DURATION_SECONDS / 2;
+    const end = boundary.time + TRANSITION_DURATION_SECONDS / 2;
     if (time < start || time > end) continue;
 
     const progress = interpolate(time, [start, end], [0, 1], {
@@ -105,8 +102,8 @@ function getActiveTransition(scenes: Scene[], time: number): ActiveTransition | 
     });
 
     return {
-      scene,
-      transition,
+      scene: boundary.scene,
+      transition: boundary.transition,
       progress,
       intensity: Math.sin(progress * Math.PI)
     };
@@ -114,14 +111,6 @@ function getActiveTransition(scenes: Scene[], time: number): ActiveTransition | 
 
   return null;
 }
-
-function getBoundaryTransition(scenes: Scene[], index: number): SceneTransition {
-  const scene = scenes[index];
-  if (!scene || scene.scene_index === 0) return "cut";
-  if (scene.transition_in !== "cut") return scene.transition_in;
-  return scenes[index - 1]?.transition_out ?? "cut";
-}
-
 function CleanPopOverlay() {
   return (
     <AbsoluteFill

@@ -11,6 +11,8 @@ const defaultProps: VideoCompositionProps = {
     status: "ready",
     original_path: null,
     export_path: null,
+    export_progress_pct: 0,
+    export_progress_label: null,
     thumbnail_path: null,
     duration_seconds: 12,
     aspect_ratio: "9:16",

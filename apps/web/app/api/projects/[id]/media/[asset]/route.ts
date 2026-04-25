@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { NextResponse } from "next/server";
 import { getMusicTrack, getProject, getScenes } from "@vokk/shared/server/db";
-import { projectPaths } from "@vokk/shared/server/files";
+import { projectPaths, resolveInsideData } from "@vokk/shared/server/files";
 import { contentDispositionAttachment, exportDownloadFileName } from "@/lib/download";
 
 export const runtime = "nodejs";
@@ -34,7 +34,11 @@ async function handleMediaRequest(
 
   const paths = projectPaths(id);
   const scene = sceneId ? getScenes(id).find((item) => item.id === sceneId) : null;
-  const filePath = mediaPathFor(asset, {
+  if (asset === "export" && project.status !== "exported") {
+    return NextResponse.json({ error: "The export is not ready yet." }, { status: 409 });
+  }
+
+  const requestedFilePath = mediaPathFor(asset, {
     original: project.original_path,
     waveform: paths.waveform,
     exportPath: project.export_path,
@@ -42,6 +46,7 @@ async function handleMediaRequest(
     broll: scene?.broll_asset_path ?? null,
     thumbnail: project.thumbnail_path
   });
+  const filePath = requestedFilePath ? resolveInsideData(requestedFilePath) : null;
 
   if (!filePath || !fs.existsSync(filePath)) {
     return NextResponse.json({ error: "Media not found." }, { status: 404 });

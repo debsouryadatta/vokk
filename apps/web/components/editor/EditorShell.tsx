@@ -2,7 +2,20 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
-import { Bot, Captions, Check, Clapperboard, Music2, Palette, RotateCcw, Scissors, Sparkles, Trash2 } from "lucide-react";
+import {
+  Bot,
+  Captions,
+  Check,
+  Clapperboard,
+  Download,
+  Music2,
+  Palette,
+  RefreshCw,
+  RotateCcw,
+  Scissors,
+  Sparkles,
+  Trash2
+} from "lucide-react";
 import {
   getEditedDuration,
   type Cut,
@@ -33,6 +46,10 @@ type EditorToast = {
   title: string;
   message?: string;
 };
+type VideoAvailability = "unknown" | "checking" | "available" | "missing";
+
+const AUTO_BROLL_REQUEST_TIMEOUT_MS = 70000;
+const REGENERATE_REQUEST_TIMEOUT_MS = 90000;
 
 const tabs: Array<{ id: TabId; label: string; icon: React.ComponentType<{ size?: number }> }> = [
   { id: "draft", label: "Draft", icon: Sparkles },
@@ -67,11 +84,16 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
   const [trimError, setTrimError] = useState<string | null>(null);
   const [toast, setToast] = useState<EditorToast | null>(null);
   const [downloadAfterExport, setDownloadAfterExport] = useState(false);
+  const [isStartingExport, setIsStartingExport] = useState(false);
+  const [videoAvailability, setVideoAvailability] = useState<VideoAvailability>(() =>
+    initialBundle.videoUrl ? "unknown" : initialBundle.project.original_path ? "missing" : "unknown"
+  );
   const captionPositionSaveTimer = useRef<number | null>(null);
   const musicSaveTimer = useRef<number | null>(null);
   const musicSaveRequestId = useRef(0);
   const toastTimer = useRef<number | null>(null);
   const lastDownloadedExportUrl = useRef<string | null>(null);
+  const missingVideoToastKey = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
     const response = await fetch(`/api/projects/${bundle.project.id}/status`, { cache: "no-store" });
@@ -127,6 +149,72 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
   const activeAutoEditPreset = useMemo(() => {
     return AUTO_EDIT_PRESETS.find((preset) => preset.id === bundle.project.auto_edit_preset);
   }, [bundle.project.auto_edit_preset]);
+  const shouldHaveSourceVideo =
+    Boolean(bundle.project.original_path) || !["uploading", "processing"].includes(bundle.project.status);
+  const sourceVideoMissing = shouldHaveSourceVideo && (!bundle.videoUrl || videoAvailability === "missing");
+  const isPreparingProject = ["uploading", "processing"].includes(bundle.project.status);
+  const isExporting = bundle.project.status === "exporting" || isStartingExport;
+  const hasExportDownload = bundle.project.status === "exported" && Boolean(bundle.exportUrl);
+  const exportProgressPct =
+    isExporting && bundle.project.status === "exporting" ? clampProgressPercent(bundle.project.export_progress_pct) : 0;
+  const exportProgressLeftPct = 100 - exportProgressPct;
+  const exportProgressLabel =
+    isExporting && bundle.project.status === "exporting"
+      ? (bundle.project.export_progress_label ?? "Rendering MP4")
+      : "Queued export";
+  const exportButtonLabel = isPreparingProject
+    ? "Preparing"
+    : isExporting
+      ? "Exporting"
+      : hasExportDownload
+        ? "Download MP4"
+        : "Export";
+  const exportButtonBusy = isPreparingProject || isExporting;
+  const ExportButtonIcon = exportButtonBusy ? RefreshCw : Download;
+
+  useEffect(() => {
+    let cancelled = false;
+    const videoUrl = bundle.videoUrl;
+
+    if (!videoUrl) {
+      setVideoAvailability(bundle.project.original_path ? "missing" : "unknown");
+      return;
+    }
+
+    setVideoAvailability("checking");
+    fetch(videoUrl, { method: "HEAD", cache: "no-store" })
+      .then((response) => {
+        if (cancelled) return;
+
+        if (response.ok) {
+          setVideoAvailability("available");
+          return;
+        }
+
+        setVideoAvailability("missing");
+        setBundle((current) =>
+          current.project.id === bundle.project.id && current.videoUrl === videoUrl
+            ? { ...current, videoUrl: null }
+            : current
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setVideoAvailability("missing");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [bundle.project.id, bundle.project.original_path, bundle.videoUrl]);
+
+  useEffect(() => {
+    if (!sourceVideoMissing) {
+      if (videoAvailability === "available") missingVideoToastKey.current = null;
+      return;
+    }
+
+    showMissingVideoToast();
+  }, [bundle.project.id, bundle.project.original_path, sourceVideoMissing, videoAvailability]);
 
   function showToast(nextToast: Omit<EditorToast, "id">) {
     if (toastTimer.current) {
@@ -135,6 +223,24 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
 
     setToast({ ...nextToast, id: Date.now() });
     toastTimer.current = window.setTimeout(() => setToast(null), 4600);
+  }
+
+  function showMissingVideoToast(options: { force?: boolean } = {}) {
+    const toastKey = `${bundle.project.id}:${bundle.project.original_path ?? "missing-source-video"}`;
+    if (!options.force && missingVideoToastKey.current === toastKey) return;
+
+    missingVideoToastKey.current = toastKey;
+    showToast({
+      tone: "error",
+      title: "Source video unavailable",
+      message: "The original video file is not present in local storage, so the preview cannot load it."
+    });
+  }
+
+  function handleSourceVideoError() {
+    setVideoAvailability("missing");
+    setBundle((current) => (current.videoUrl ? { ...current, videoUrl: null } : current));
+    showMissingVideoToast();
   }
 
   async function saveCaption(caption: CaptionChunk, patch: { text?: string; is_visible?: boolean }) {
@@ -155,58 +261,140 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
   }
 
   async function requestExport() {
-    if (bundle.project.status === "exporting") {
+    if (hasExportDownload && bundle.exportUrl) {
+      lastDownloadedExportUrl.current = bundle.exportUrl;
+      downloadExport(bundle.exportUrl, exportDownloadFileName(bundle.project.title));
       showToast({
-        tone: "error",
-        title: "Export already running",
-        message: "VOKK is already handling this MP4. Wait for it to finish before starting another."
+        tone: "success",
+        title: "Download started",
+        message: "VOKK is downloading the finished MP4."
       });
       return;
     }
 
-    const response = await fetch(`/api/projects/${bundle.project.id}/export`, { method: "POST" });
-    const json = (await response.json().catch(() => ({}))) as { error?: string };
-
-    if (response.status === 409) {
+    if (isPreparingProject) {
       showToast({
-        tone: "error",
-        title: "Export already running",
-        message: json.error ?? "VOKK is already handling this MP4."
+        tone: "info",
+        title: "Draft still preparing",
+        message: "Export will be available as soon as processing finishes."
+      });
+      return;
+    }
+
+    if (isExporting) {
+      setDownloadAfterExport(true);
+      showToast({
+        tone: "info",
+        title: "Export in progress",
+        message: "VOKK will download the MP4 as soon as the render finishes."
+      });
+      return;
+    }
+
+    if (sourceVideoMissing) {
+      showMissingVideoToast({ force: true });
+      return;
+    }
+
+    setIsStartingExport(true);
+    try {
+      const response = await fetch(`/api/projects/${bundle.project.id}/export`, { method: "POST" });
+      const json = (await response.json().catch(() => ({}))) as { error?: string };
+
+      if (response.status === 409) {
+        setDownloadAfterExport(true);
+        setBundle((current) => ({
+          ...current,
+          exportUrl: null,
+          project: {
+            ...current.project,
+            status: "exporting",
+            export_progress_pct: 0,
+            export_progress_label: "Queued export"
+          }
+        }));
+        showToast({
+          tone: "info",
+          title: "Export in progress",
+          message: json.error ?? "VOKK is already rendering this MP4. It will download when ready."
+        });
+        await refresh();
+        return;
+      }
+
+      if (!response.ok) {
+        showToast({
+          tone: "error",
+          title: "Export could not start",
+          message: json.error ?? "Check that the worker is running, then try again."
+        });
+        return;
+      }
+
+      lastDownloadedExportUrl.current = null;
+      setDownloadAfterExport(true);
+      setBundle((current) => ({
+        ...current,
+        exportUrl: null,
+        project: {
+          ...current.project,
+          status: "exporting",
+          export_progress_pct: 0,
+          export_progress_label: "Queued export"
+        }
+      }));
+      showToast({
+        tone: "info",
+        title: "Export started",
+        message: "The MP4 will download automatically when the render finishes."
       });
       await refresh();
-      return;
-    }
-
-    if (!response.ok) {
+    } catch {
       showToast({
         tone: "error",
         title: "Export could not start",
-        message: json.error ?? "Check that the worker is running, then try again."
+        message: "The request failed before VOKK could queue the render."
       });
-      return;
+    } finally {
+      setIsStartingExport(false);
     }
-
-    lastDownloadedExportUrl.current = null;
-    setDownloadAfterExport(true);
-    showToast({
-      tone: "info",
-      title: "Export started",
-      message: "The MP4 will download automatically when the render finishes."
-    });
-    await refresh();
   }
 
   async function autoChooseBroll() {
     setIsChoosingBroll(true);
     try {
-      const response = await fetch(`/api/projects/${bundle.project.id}/broll/auto`, { method: "POST" });
+      const response = await fetchWithTimeout(
+        `/api/projects/${bundle.project.id}/broll/auto`,
+        { method: "POST" },
+        AUTO_BROLL_REQUEST_TIMEOUT_MS
+      );
       if (response.ok) {
         const { scenes } = (await response.json()) as { scenes: Scene[] };
         setBundle((current) => ({ ...current, scenes: attachBrollUrls(current.project.id, scenes), exportUrl: null }));
         setActiveTab("scenes");
+        showToast({
+          tone: "success",
+          title: "B-roll refreshed",
+          message: "The preview and review score have been updated."
+        });
       } else {
+        const json = (await response.json().catch(() => ({}))) as { error?: string };
+        showToast({
+          tone: "error",
+          title: "B-roll could not regenerate",
+          message: json.error ?? "Check the stock asset setup and try again."
+        });
         await refresh();
       }
+    } catch (error) {
+      showToast({
+        tone: "error",
+        title: "B-roll is taking too long",
+        message: isAbortError(error)
+          ? "The request timed out, so the loading state was cleared. Try again or choose B-roll manually."
+          : "The request failed before VOKK could update the draft."
+      });
+      await refresh();
     } finally {
       setIsChoosingBroll(false);
     }
@@ -216,18 +404,51 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
     if (targets.length === 0) return;
     setRegeneratingTargets(targets);
     try {
-      const response = await fetch(`/api/projects/${bundle.project.id}/regenerate`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ targets })
-      });
+      const response = await fetchWithTimeout(
+        `/api/projects/${bundle.project.id}/regenerate`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ targets })
+        },
+        REGENERATE_REQUEST_TIMEOUT_MS
+      );
 
       if (response.ok) {
         const json = (await response.json()) as { bundle: ProjectBundle | null };
-        if (json.bundle) setBundle(json.bundle);
+        if (json.bundle) {
+          setBundle(json.bundle);
+          showToast({
+            tone: "success",
+            title: "Review updated",
+            message: "The selected fixes were regenerated in the preview."
+          });
+        } else {
+          showToast({
+            tone: "error",
+            title: "Review could not update",
+            message: "The server finished but did not return an updated draft."
+          });
+          await refresh();
+        }
       } else {
+        const json = (await response.json().catch(() => ({}))) as { error?: string };
+        showToast({
+          tone: "error",
+          title: "Regeneration failed",
+          message: json.error ?? "This review item cannot be regenerated for the current draft."
+        });
         await refresh();
       }
+    } catch (error) {
+      showToast({
+        tone: "error",
+        title: "Regeneration is taking too long",
+        message: isAbortError(error)
+          ? "The request timed out, so the loading state was cleared. Any completed changes were refreshed."
+          : "The request failed before VOKK could update the draft."
+      });
+      await refresh();
     } finally {
       setRegeneratingTargets([]);
     }
@@ -484,8 +705,33 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
           <span className="topbar-select">
             {activeExportPreset.width}x{activeExportPreset.height}
           </span>
-          <button className="primary-action compact" type="button" onClick={requestExport}>
-            Export
+          {isExporting ? (
+            <div
+              className="export-progress-status"
+              role="status"
+              aria-live="polite"
+              aria-label={`Export ${exportProgressPct}% done, ${exportProgressLeftPct}% left`}
+            >
+              <div className="export-progress-copy">
+                <strong>{exportProgressLabel}</strong>
+                <span>
+                  {exportProgressPct}% done · {exportProgressLeftPct}% left
+                </span>
+              </div>
+              <div className="export-progress-track" aria-hidden="true">
+                <span style={{ width: `${exportProgressPct}%` }} />
+              </div>
+            </div>
+          ) : null}
+          <button
+            className="primary-action compact"
+            type="button"
+            onClick={requestExport}
+            disabled={exportButtonBusy}
+            aria-busy={isExporting}
+          >
+            <ExportButtonIcon className={exportButtonBusy ? "spin" : ""} size={16} />
+            {exportButtonLabel}
           </button>
         </div>
       </header>
@@ -549,6 +795,7 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
                 onUpdateSceneBroll={updateSceneBroll}
                 onApplyFilterToAll={applySceneFilterToAll}
                 onAutoBroll={autoChooseBroll}
+                onShowToast={showToast}
               />
             ) : null}
             {activeTab === "trim" ? (
@@ -569,6 +816,9 @@ export function EditorShell({ initialBundle }: { initialBundle: ProjectBundle })
         <RightPanel
           bundle={bundle}
           captionStyle={activeStyle}
+          sourceVideoMissing={sourceVideoMissing}
+          onSourceVideoError={handleSourceVideoError}
+          onCheckSourceVideo={refresh}
           onExportPresetChange={selectExportPreset}
           onCaptionPositionChange={updateCaptionPosition}
         />
@@ -585,6 +835,26 @@ function attachBrollUrls(projectId: string, scenes: Scene[]) {
       ? `/api/projects/${projectId}/media/broll?sceneId=${encodeURIComponent(scene.id)}&v=${encodeURIComponent(scene.broll_asset_path)}`
       : null
   }));
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number) {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+function isAbortError(error: unknown) {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
+function clampProgressPercent(value: number | null | undefined) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return 0;
+  return Math.min(100, Math.max(0, Math.round(number)));
 }
 
 function downloadExport(url: string, filename: string) {

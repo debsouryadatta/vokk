@@ -40,12 +40,12 @@ export async function segmentScenesWithOpenAI(words: CaptionWord[]) {
           "Choose the number and length of scenes based on ideas, pacing, pauses, and concept shifts. Do not use a fixed scene count or fixed duration. " +
           "Avoid cutting mid-thought. Some 30 second videos may need many beats; some 60 second videos may need only a few. " +
           "Set needs_broll true only when stock footage or an image would improve comprehension, pacing, proof, or visual variety. Do not cover every scene. Target roughly 25-45% B-roll coverage by time for technical explainers, with occasional higher coverage only for hype presets. " +
-          "When needs_broll is true, broll_start_time and broll_end_time must be absolute transcript times inside the scene, and may cover only part of the scene. Leave both null when needs_broll is false. " +
+          "When needs_broll is true, broll_start_time must equal start_time and broll_end_time must equal end_time because B-roll covers the full scene segment. Leave both null when needs_broll is false. " +
           "Allowed broll_intent values: none, context, example, proof, visual_break. Use none when needs_broll is false. " +
           "Make broll_search_query concise and optimized for Pexels stock video/image search; prefer concrete visual nouns over abstract words. For code, API, LLM, agent, or tool-call content, prefer searches like developer code editor, terminal, API dashboard, automation workflow, or software team instead of generic robot imagery. " +
           "Allowed visual_filter values: none, clean_pop, cinematic_warm, teal_orange, soft_glow, mono_noir, vhs. " +
           "Allowed transition values: cut, scale_pop, glow, burn, glitch, whip, zoom_blur, snap_zoom, motion_blur, speed_ramp, light_leak, rgb_split, datamosh, liquid_warp, shutter. Do not use fade or slide. " +
-          "Use transition_in to decide whether the boundary before this scene deserves a transition; use cut for continuous thoughts and for the first scene. " +
+          "Transitions are clip-boundary effects, not scene decorations. Use transition_in only when the boundary before this scene needs motion; use cut for continuous thoughts and for the first scene. " +
           "Use burn for fire-burn reveal moments, speed_ramp for beat/velocity cuts, datamosh or rgb_split for AI/code/tool-call/failure beats, liquid_warp for dramatic visual switches, and snap_zoom/motion_blur/whip/light_leak sparingly at strong topic, example, proof, code, or energy changes. " +
           "Mirror each scene's transition_in into the previous scene's transition_out when it represents the same boundary. Transcript:\n" +
           transcript.slice(0, 12000)
@@ -63,14 +63,20 @@ export async function segmentScenesWithOpenAI(words: CaptionWord[]) {
 }
 
 async function callResponses(body: Record<string, unknown>) {
-  const response = await fetch("https://api.openai.com/v1/responses", {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${env("OPENAI_API_KEY")}`,
-      "content-type": "application/json"
+  const response = await fetchWithTimeout(
+    "https://api.openai.com/v1/responses",
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${env("OPENAI_API_KEY")}`,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify(body)
     },
-    body: JSON.stringify(body)
-  });
+    envNumber("OPENAI_RESPONSES_TIMEOUT_MS", 45000)
+  ).catch(() => null);
+
+  if (!response) return null;
 
   if (!response.ok) {
     return null;
@@ -92,6 +98,21 @@ async function callResponses(body: Record<string, unknown>) {
       .join("")
       .trim() || null
   );
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function envNumber(name: string, fallback: number) {
+  const value = Number(env(name));
+  return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
 function stripCodeFence(value: string) {

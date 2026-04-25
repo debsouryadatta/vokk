@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
-import { saveCustomAsset } from "@vokk/shared/server/broll";
+import fs from "node:fs/promises";
+import {
+  isVideoDurationLongEnoughForScene,
+  saveCustomAsset,
+  shortBrollDurationMessage
+} from "@vokk/shared/server/broll";
 import { getScenes, updateSceneBroll } from "@vokk/shared/server/db";
+import { probeDuration } from "@vokk/shared/server/ffmpeg";
 
 export const runtime = "nodejs";
 
@@ -15,7 +21,23 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     return NextResponse.json({ error: "Missing scene or file." }, { status: 400 });
   }
 
+  const targetScene = getScenes(id).find((scene) => scene.id === sceneId);
+  if (!targetScene) {
+    return NextResponse.json({ error: "Scene not found." }, { status: 404 });
+  }
+
   const localPath = await saveCustomAsset(id, sceneId, file, type);
+  if (type === "video") {
+    const duration = await probeDuration(localPath).catch(() => 0);
+    if (!isVideoDurationLongEnoughForScene(duration, targetScene)) {
+      await fs.unlink(localPath).catch(() => undefined);
+      return NextResponse.json(
+        { error: shortBrollDurationMessage(targetScene, duration) },
+        { status: 409 }
+      );
+    }
+  }
+
   const scene = updateSceneBroll(id, sceneId, {
     broll_asset_path: localPath,
     broll_asset_type: type,

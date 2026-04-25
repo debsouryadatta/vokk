@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import type { ComponentType } from "react";
 import { useState } from "react";
-import { getBrollCoverage, reviewDraft } from "@vokk/shared";
+import { getAvailableRegenerateTargets, getBrollCoverage, reviewDraft } from "@vokk/shared";
 import type { DraftRegenerateTarget, ProjectBundle } from "@vokk/shared";
 import { formatTime } from "@/lib/format";
 
@@ -23,8 +23,8 @@ const regenerateActions: Array<{
   icon: ComponentType<{ size?: number; className?: string }>;
 }> = [
   { target: "captions", label: "Captions", icon: Captions },
-  { target: "broll", label: "B-roll", icon: Clapperboard },
   { target: "pacing", label: "Pacing", icon: TimerReset },
+  { target: "broll", label: "B-roll", icon: Clapperboard },
   { target: "music", label: "Music", icon: Music2 },
   { target: "thumbnail", label: "Thumbnail", icon: ImageIcon }
 ];
@@ -43,9 +43,10 @@ export function DraftChecklist({
   const review = reviewDraft(bundle);
   const isProcessing = bundle.project.status === "uploading" || bundle.project.status === "processing";
   const isRegenerating = regeneratingTargets.length > 0;
+  const availableTargets = getAvailableRegenerateTargets(bundle);
+  const selectedRunnableTargets = selectedTargets.filter((target) => availableTargets.includes(target));
   const reviewTargets = uniqueTargets(
     review.issues
-      .filter((issue) => issue.severity !== "info")
       .map((issue) => issue.actionTarget)
       .filter((target): target is DraftRegenerateTarget => Boolean(target))
   );
@@ -86,20 +87,21 @@ export function DraftChecklist({
   ];
 
   function toggleTarget(target: DraftRegenerateTarget) {
+    if (!availableTargets.includes(target)) return;
     setSelectedTargets((current) =>
       current.includes(target) ? current.filter((item) => item !== target) : [...current, target]
     );
   }
 
   async function regenerateSelectedTargets() {
-    if (selectedTargets.length === 0) return;
-    await onRegenerate(selectedTargets);
+    if (selectedRunnableTargets.length === 0) return;
+    await onRegenerate(expandReviewTargets(selectedRunnableTargets, availableTargets));
     setSelectedTargets([]);
   }
 
   async function regenerateReviewTargets() {
     if (reviewTargets.length === 0) return;
-    await onRegenerate(reviewTargets);
+    await onRegenerate(expandReviewTargets(reviewTargets, availableTargets));
   }
 
   return (
@@ -131,13 +133,15 @@ export function DraftChecklist({
             const Icon = action.icon;
             const isRunning = regeneratingTargets.includes(action.target);
             const isSelected = selectedTargets.includes(action.target);
+            const isAvailable = availableTargets.includes(action.target);
             return (
               <button
                 className={`regen-button ${isSelected ? "is-selected" : ""}`}
                 key={action.target}
                 type="button"
-                disabled={isRegenerating || isProcessing}
+                disabled={isRegenerating || isProcessing || !isAvailable}
                 onClick={() => toggleTarget(action.target)}
+                title={isAvailable ? `Regenerate ${action.label}` : `${action.label} cannot be regenerated for this draft yet`}
               >
                 {isRunning ? <RefreshCw className="spin" size={15} /> : <Icon size={15} />}
                 <span>{isRunning ? "Working" : action.label}</span>
@@ -148,25 +152,25 @@ export function DraftChecklist({
         <button
           className="tool-button regenerate-submit"
           type="button"
-          disabled={selectedTargets.length === 0 || isRegenerating || isProcessing}
+          disabled={selectedRunnableTargets.length === 0 || isRegenerating || isProcessing}
           onClick={regenerateSelectedTargets}
         >
-          <RefreshCw size={14} />
-          Regenerate selected
+          <RefreshCw className={isRegenerating ? "spin" : ""} size={14} />
+          {isRegenerating ? "Updating review" : "Regenerate selected"}
         </button>
       </div>
 
       <div className="review-panel">
-        <div className="review-score">
+        <div className={`review-score ${isRegenerating ? "is-loading" : ""}`}>
           <div>
             <strong>{review.score}</strong>
             <span>Review score</span>
           </div>
           <div>
             <h2>AI review</h2>
-            <small>{review.summary}</small>
+            <small>{isRegenerating ? "Regenerating fixes and updating the score..." : review.summary}</small>
           </div>
-          <Activity size={18} />
+          {isRegenerating ? <RefreshCw className="spin" size={18} /> : <Activity size={18} />}
         </div>
 
         {reviewTargets.length > 0 ? (
@@ -181,42 +185,50 @@ export function DraftChecklist({
               disabled={isRegenerating || isProcessing}
               onClick={regenerateReviewTargets}
             >
-              <WandSparkles size={14} />
-              Regenerate flagged
+              {isRegenerating ? <RefreshCw className="spin" size={14} /> : <WandSparkles size={14} />}
+              {isRegenerating ? "Updating" : "Regenerate flagged"}
             </button>
           </div>
         ) : null}
 
-        {review.issues.length === 0 ? (
+        {isRegenerating && review.issues.length === 0 ? (
+          <div className="review-empty">
+            <RefreshCw className="spin" size={18} />
+            <span>Looking for the next set of regeneratable fixes.</span>
+          </div>
+        ) : review.issues.length === 0 ? (
           <div className="review-empty">
             <CheckCircle2 size={18} />
-            <span>No review flags on this draft.</span>
+            <span>No regeneratable review fixes on this draft.</span>
           </div>
         ) : (
           <div className="review-list">
-            {review.issues.map((issue) => (
-              <div className={`review-row is-${issue.severity}`} key={issue.id}>
-                {issue.severity === "info" ? <CircleDot size={17} /> : <CircleAlert size={17} />}
-                <span>
-                  <strong>{issue.title}</strong>
-                  <small>
-                    {issue.start_time !== undefined ? `${formatTime(issue.start_time)} - ` : ""}
-                    {issue.detail}
-                  </small>
-                </span>
-                {issue.actionTarget ? (
+            {review.issues.map((issue) => {
+              const isRunning = issue.actionTarget ? regeneratingTargets.includes(issue.actionTarget) : false;
+              return (
+                <div className={`review-row is-${issue.severity}`} key={issue.id}>
+                  <CircleAlert size={17} />
+                  <span>
+                    <strong>{issue.title}</strong>
+                    <small>
+                      {issue.start_time !== undefined ? `${formatTime(issue.start_time)} - ` : ""}
+                      {issue.detail}
+                    </small>
+                  </span>
                   <button
                     className="icon-button"
                     type="button"
                     title={`Regenerate ${issue.actionTarget}`}
                     disabled={isRegenerating || isProcessing}
-                    onClick={() => onRegenerate([issue.actionTarget!])}
+                    onClick={() =>
+                      onRegenerate(expandReviewTargets([issue.actionTarget!], availableTargets))
+                    }
                   >
-                    <WandSparkles size={14} />
+                    {isRunning ? <RefreshCw className="spin" size={14} /> : <WandSparkles size={14} />}
                   </button>
-                ) : null}
-              </div>
-            ))}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
@@ -232,4 +244,17 @@ function uniqueTargets(targets: DraftRegenerateTarget[]) {
 
 function labelForTarget(target: DraftRegenerateTarget) {
   return regenerateActions.find((action) => action.target === target)?.label ?? target;
+}
+
+function expandReviewTargets(
+  targets: DraftRegenerateTarget[],
+  availableTargets: DraftRegenerateTarget[]
+) {
+  const expanded = new Set(targets);
+
+  if (expanded.has("pacing") && availableTargets.includes("broll")) {
+    expanded.add("broll");
+  }
+
+  return uniqueTargets([...expanded]);
 }

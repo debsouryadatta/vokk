@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { enqueueRenderExport, getPendingRenderExportJobs, getWorkerCount } from "@vokk/shared/server/queue";
-import { getProject, updateProjectStatus } from "@vokk/shared/server/db";
+import { getProject, startProjectExport } from "@vokk/shared/server/db";
 
 export const runtime = "nodejs";
 
@@ -32,7 +32,7 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
     );
   }
 
-  updateProjectStatus(id, "exporting");
+  startProjectExport(id);
   const renderExport = await enqueueRenderExport(id);
   if (renderExport.alreadyQueued) {
     return NextResponse.json(
