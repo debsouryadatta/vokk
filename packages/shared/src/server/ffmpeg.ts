@@ -1,12 +1,17 @@
 import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import { promisify } from "node:util";
 import { buildPlaybackSegments, normalizeAppliedCuts } from "../cuts";
 import { EXPORT_PRESETS } from "../constants";
 import type { Cut, ExportPresetId } from "../types";
 import { env } from "./env";
+import { resolveInsideData } from "./files";
 
 const run = promisify(execFile);
+const require = createRequire(import.meta.url);
+const bundledFfmpeg = require("ffmpeg-static") as string | null;
+const bundledFfprobe = require("ffprobe-static") as { path?: string } | string | null;
 
 export async function probeDuration(filePath: string) {
   const { stdout } = await run(ffprobePath(), [
@@ -16,7 +21,7 @@ export async function probeDuration(filePath: string) {
     "format=duration",
     "-of",
     "default=noprint_wrappers=1:nokey=1",
-    filePath
+    resolveInsideData(filePath)
   ]);
 
   const duration = Number(stdout.trim());
@@ -24,7 +29,7 @@ export async function probeDuration(filePath: string) {
 }
 
 export async function extractAudio(inputPath: string, outputPath: string) {
-  await run(ffmpegPath(), ["-y", "-i", inputPath, "-vn", "-acodec", "aac", outputPath]);
+  await run(ffmpegPath(), ["-y", "-i", resolveInsideData(inputPath), "-vn", "-acodec", "aac", outputPath]);
 }
 
 export async function generateWaveform(inputPath: string, outputPath: string) {
@@ -32,7 +37,7 @@ export async function generateWaveform(inputPath: string, outputPath: string) {
     await run(ffmpegPath(), [
       "-y",
       "-i",
-      inputPath,
+      resolveInsideData(inputPath),
       "-filter_complex",
       "aformat=channel_layouts=mono,showwavespic=s=1800x240:colors=#B6F36B",
       "-frames:v",
@@ -48,7 +53,7 @@ export async function extractFrameThumbnails(inputPath: string, outputPattern: s
   await run(ffmpegPath(), [
     "-y",
     "-i",
-    inputPath,
+    resolveInsideData(inputPath),
     "-vf",
     "fps=1/5,scale=320:-1",
     "-q:v",
@@ -67,30 +72,41 @@ export async function exportWithFfmpeg(
   onProgress?: (progress: number) => void
 ) {
   const preset = EXPORT_PRESETS.find((item) => item.id === presetId) ?? EXPORT_PRESETS[0];
+  const resolvedInputPath = resolveInsideData(inputPath);
+  const resolvedBgMusicPath = bgMusicPath ? resolveInsideData(bgMusicPath) : null;
   const vf = [
     `scale=${preset.width}:${preset.height}:force_original_aspect_ratio=decrease`,
     `pad=${preset.width}:${preset.height}:(ow-iw)/2:(oh-ih)/2`,
     "setsar=1",
     "fps=30"
   ].join(",");
-  const inputDuration = await probeDuration(inputPath);
+  const inputDuration = await probeDuration(resolvedInputPath);
   const hasAppliedCuts = normalizeAppliedCuts(cuts, inputDuration).length > 0;
 
   if (hasAppliedCuts) {
-    await exportTrimmedWithFfmpeg(inputPath, outputPath, vf, bgMusicPath, bgMusicVolume, cuts, inputDuration, onProgress);
+    await exportTrimmedWithFfmpeg(
+      resolvedInputPath,
+      outputPath,
+      vf,
+      resolvedBgMusicPath,
+      bgMusicVolume,
+      cuts,
+      inputDuration,
+      onProgress
+    );
     return;
   }
 
-  if (bgMusicPath && fs.existsSync(bgMusicPath)) {
+  if (resolvedBgMusicPath && fs.existsSync(resolvedBgMusicPath)) {
     await runFfmpeg(
       [
         "-y",
         "-i",
-        inputPath,
+        resolvedInputPath,
         "-stream_loop",
         "-1",
         "-i",
-        bgMusicPath,
+        resolvedBgMusicPath,
         "-filter_complex",
         [
           `[0:v]${vf}[v]`,
@@ -129,7 +145,7 @@ export async function exportWithFfmpeg(
     [
       "-y",
       "-i",
-      inputPath,
+      resolvedInputPath,
       "-vf",
       vf,
       "-c:v",
@@ -343,18 +359,33 @@ async function createFallbackWaveform(outputPath: string) {
 }
 
 function ffmpegPath() {
-  return env("FFMPEG_PATH", "ffmpeg");
+  const configured = env("FFMPEG_PATH", "");
+  if (configured) return configured;
+  return executablePath(bundledFfmpeg) ?? "ffmpeg";
 }
 
 function ffprobePath() {
   const configured = env("FFPROBE_PATH", "");
   if (configured) return configured;
+  const bundled = bundledFfprobePath();
+  if (bundled) return bundled;
   const ffmpeg = ffmpegPath();
   return ffmpeg.endsWith("ffmpeg") ? ffmpeg.replace(/ffmpeg$/, "ffprobe") : "ffprobe";
 }
 
+function bundledFfprobePath() {
+  if (typeof bundledFfprobe === "string") {
+    return executablePath(bundledFfprobe);
+  }
+  return executablePath(bundledFfprobe?.path);
+}
+
+function executablePath(candidate: string | null | undefined) {
+  return candidate && fs.existsSync(candidate) ? candidate : null;
+}
+
 export function assertProcessableVideo(filePath: string, durationSeconds: number) {
-  if (!fs.existsSync(filePath)) {
+  if (!fs.existsSync(resolveInsideData(filePath))) {
     throw new Error("Uploaded video was not found on disk.");
   }
   if (durationSeconds > 185) {

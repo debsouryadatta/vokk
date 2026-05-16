@@ -91,7 +91,7 @@ async function renderWithRemotion(
   });
   onExportProgress(10, "Rendering frames");
 
-  const timeoutSeconds = Number(env("REMOTION_EXPORT_TIMEOUT_SECONDS", "120"));
+  const timeoutSeconds = Number(env("REMOTION_EXPORT_TIMEOUT_SECONDS", "600"));
   const cancelRender = makeCancelSignal();
   let timedOut = false;
   let lastLoggedProgress = -REMOTION_PROGRESS_LOG_STEP;

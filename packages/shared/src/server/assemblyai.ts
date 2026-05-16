@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import type { CaptionWord } from "../types";
 import { env } from "./env";
+import { resolveInsideData } from "./files";
 
 type AssemblyTranscript = {
   id: string;
@@ -19,6 +20,7 @@ type AssemblyTranscript = {
 export async function transcribeWithAssemblyAI(filePath: string) {
   const apiKey = env("ASSEMBLYAI_API_KEY");
   if (!apiKey) return null;
+  const resolvedFilePath = resolveInsideData(filePath);
 
   const upload = await fetch("https://api.assemblyai.com/v2/upload", {
     method: "POST",
@@ -26,7 +28,7 @@ export async function transcribeWithAssemblyAI(filePath: string) {
       authorization: apiKey,
       "content-type": "application/octet-stream"
     },
-    body: fs.readFileSync(filePath) as unknown as BodyInit
+    body: fs.readFileSync(resolvedFilePath) as unknown as BodyInit
   });
 
   if (!upload.ok) {
