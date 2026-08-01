@@ -1,4 +1,4 @@
-import type { AutoEditPresetId, ExportPresetId, Project, ProjectBundle, StockAsset } from "../core";
+import type { AutoEditPresetId, ExportPresetId, Project, ProjectBundle, StockAsset } from "./types";
 
 export type AppSettings = {
   vokkHome: string;

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import type { StockAsset } from "../core";
+import type { StockAsset } from "../shared/types";
 
 /**
  * Pexels stock search + download, server side only: the browser never sees the

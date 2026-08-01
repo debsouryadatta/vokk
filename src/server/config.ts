@@ -7,7 +7,7 @@
  * the project directory so the app never touches the wider filesystem. Tests
  * may inject a temporary VOKK_HOME; that is still a folder inside the project.
  */
-export type VokkWebConfig = {
+export type VokkServerConfig = {
   /** Data-directory name, resolved against the project root. */
   homeDirName: string;
   /** Absolute data-directory override. null = `<projectRoot>/<homeDirName>`. */
@@ -22,7 +22,7 @@ export type VokkWebConfig = {
   openAiModel: string;
 };
 
-export const vokkConfig: VokkWebConfig = {
+export const vokkConfig: VokkServerConfig = {
   homeDirName: ".vokk",
   homePath: null,
   apiPort: 5180,

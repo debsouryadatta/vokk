@@ -5,7 +5,7 @@ import { createApp, isLanBind, originsForPorts } from "./app";
 import { LocalLogger } from "./logger";
 import { LocalStore } from "./localStore";
 import { projectRoot } from "./paths";
-import { vokkConfig } from "../shared/config";
+import { vokkConfig } from "./config";
 
 /**
  * VOKK's local API server. It owns the SQLite database, the media files under

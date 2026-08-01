@@ -22,8 +22,8 @@ import type {
   UpdateProjectInput,
   UploadResult,
   VokkApi
-} from "../../../shared/api";
-import type { Project, StockAsset } from "../../../core";
+} from "@shared/api";
+import type { Project, StockAsset } from "@shared/types";
 
 /**
  * The single client for VOKK's local API. Every editor action funnels through

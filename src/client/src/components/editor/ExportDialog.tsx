@@ -3,8 +3,8 @@ import { CheckCircle2, CircleAlert, Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
-import { EXPORT_PRESETS } from "../../../../core/constants";
-import { normalizeAppliedCuts } from "../../../../core/cuts";
+import { EXPORT_PRESETS } from "@shared/presets";
+import { normalizeAppliedCuts } from "@shared/timeline";
 import { formatClock } from "@/lib/format";
 import { useEditor } from "./EditorContext";
 

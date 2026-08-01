@@ -1,11 +1,11 @@
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Check, Zap } from "lucide-react";
 import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
-import { captionCssForStyle } from "../../../../core/captionRender";
+import { captionCssForStyle } from "@shared/captions";
 import { useEditor } from "./EditorContext";
 import { vokk } from "@/lib/api";
-import type { CaptionStyle } from "../../../../core";
+import type { CaptionStyle } from "@shared/types";
 import type { CSSProperties } from "react";
 
 const FILTERS = ["All", "New", "Trend", "Premium", "Boxed", "Clean", "Elegant"] as const;

@@ -4,6 +4,7 @@
  * for the person using VOKK, and the API returns it as a 400 rather than
  * logging it as a server fault.
  */
+/** An expected user-facing failure that maps to a 4xx response. */
 export class VokkUserError extends Error {
   constructor(message: string) {
     super(message);

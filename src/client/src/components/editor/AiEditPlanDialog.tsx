@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { CircleAlert, KeyRound, Loader2, Sparkles, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { vokk } from "@/lib/api";
 import { useEditor } from "./EditorContext";
-import type { AiEditPlan, OpenAiStatus } from "../../../../shared/api";
+import type { AiEditPlan, OpenAiStatus } from "@shared/api";
 
 type AiEditPlanDialogProps = {
   open: boolean;

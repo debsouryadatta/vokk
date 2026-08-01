@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { vokkConfig } from "../shared/config";
+import { vokkConfig } from "./config";
 
 /** Directory holding the server sources (`<projectRoot>/src/server`). */
 export const serverDir = path.dirname(fileURLToPath(import.meta.url));

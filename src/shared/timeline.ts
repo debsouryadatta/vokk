@@ -1,5 +1,7 @@
 import type { Cut } from "./types.js";
 
+/** Pure timeline calculations shared by browser preview and final export. */
+
 export type PlaybackSegment = {
   sourceStart: number;
   sourceEnd: number;

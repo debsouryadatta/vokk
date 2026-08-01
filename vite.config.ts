@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { resolve } from "node:path";
-import { vokkConfig } from "./src/shared/config";
+import { vokkConfig } from "./src/server/config";
 
 const apiTarget = `http://${vokkConfig.host}:${vokkConfig.apiPort}`;
 

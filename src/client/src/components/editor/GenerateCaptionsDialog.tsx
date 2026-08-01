@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { KeyRound, Loader2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useEditor } from "./EditorContext";
 import { vokk } from "@/lib/api";
-import type { AssemblyAiStatus } from "../../../../shared/api";
+import type { AssemblyAiStatus } from "@shared/api";
 
 type GenerateCaptionsDialogProps = {
   open: boolean;

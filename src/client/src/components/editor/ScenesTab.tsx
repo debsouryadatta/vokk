@@ -14,7 +14,7 @@ import { useEditor } from "./EditorContext";
 import { TimeRangePopover } from "./TimeRangePopover";
 import { BROLL_ACCEPT, pickFile, vokk } from "@/lib/api";
 import type { BrollTarget } from "./BrollPanel";
-import type { Broll, CaptionChunk, CaptionWord, Cut } from "../../../../core";
+import type { Broll, CaptionChunk, CaptionWord, Cut } from "@shared/types";
 
 export type SceneGroup = {
   id: string;

@@ -8,9 +8,9 @@ import {
   AUTO_EDIT_PRESETS,
   BUILTIN_CAPTION_STYLES,
   EXPORT_PRESETS
-} from "../core/constants";
+} from "../shared/presets";
 import { projectRoot, resolveVokkHome, serverDir } from "./paths";
-import { VokkUserError } from "../shared/errors";
+import { VokkUserError } from "./errors";
 import type {
   AutoEditPresetId,
   Broll,
@@ -23,7 +23,7 @@ import type {
   Scene,
   StockAssetProvider,
   Transcript
-} from "../core";
+} from "../shared/types";
 import type {
   AiEditPlan,
   CreateCaptionInput,
@@ -210,7 +210,7 @@ export class LocalStore {
         createdAt
       );
 
-    this.seedDraft(id, title || "Untitled Cut");
+    this.seedDraft(id, title || "Untitled Cut", durationSeconds);
     return this.getProject(id)!;
   }
 
@@ -751,7 +751,7 @@ export class LocalStore {
       .run("exporting", 8, "Preparing local export", projectId);
 
     try {
-      const { renderProjectWithRemotion } = await import("./remotionRender");
+      const { renderProjectWithRemotion } = await import("./remotion/render");
       await renderProjectWithRemotion({
         repoRoot: this.repoRoot,
         project,
@@ -1311,12 +1311,13 @@ export class LocalStore {
       .run(projectId);
   }
 
-  private seedDraft(projectId: string, title: string) {
+  private seedDraft(projectId: string, title: string, durationSeconds: number | null) {
     const lines = [
       "I really hope this video has been helpful.",
       "Keep the idea tight, useful, and easy to follow.",
       "Export the clean cut when the draft feels right."
     ];
+    const slots = seedDraftTimeline(lines.length, durationSeconds);
     const insertCaption = this.db.prepare(
       `INSERT INTO captions (
         id, project_id, chunk_index, start_time, end_time, text, words, is_visible, is_filler, source
@@ -1328,9 +1329,8 @@ export class LocalStore {
       ) VALUES (?, ?, ?, ?, ?, ?, 0, 'none', 'cut', 'cut')`
     );
 
-    lines.forEach((text, index) => {
-      const start = index * 4;
-      const end = start + 3.6;
+    slots.forEach(({ start, end }, index) => {
+      const text = lines[index];
       insertCaption.run(randomUUID(), projectId, index, start, end, text, "[]");
       insertScene.run(randomUUID(), projectId, index, start, end, index === 0 ? title : text);
     });
@@ -1913,6 +1913,37 @@ function parseTimestamp(value: string | undefined) {
 
 function roundTime(value: number) {
   return Math.round(value * 100) / 100;
+}
+
+const SEED_CAPTION_SECONDS = 3.6;
+const SEED_CAPTION_GAP_SECONDS = 0.4;
+const MIN_SEED_CAPTION_SECONDS = 0.6;
+
+/**
+ * Lays the placeholder draft out inside the footage. Fixed 4-second slots used
+ * to run past the end of a short clip, which stretched the timeline, the trim
+ * ruler and the export along with it.
+ */
+function seedDraftTimeline(lineCount: number, durationSeconds: number | null) {
+  const slot = SEED_CAPTION_SECONDS + SEED_CAPTION_GAP_SECONDS;
+  const duration = Number(durationSeconds);
+  const known = Number.isFinite(duration) && duration > 0 ? duration : null;
+
+  if (known === null || known >= lineCount * slot) {
+    return Array.from({ length: lineCount }, (_, index) => ({
+      start: roundTime(index * slot),
+      end: roundTime(index * slot + SEED_CAPTION_SECONDS)
+    }));
+  }
+
+  // Short clip: share it out, keeping only as many lines as stay readable.
+  const count = Math.max(1, Math.min(lineCount, Math.floor(known / MIN_SEED_CAPTION_SECONDS)));
+  const share = known / count;
+  const gap = Math.min(SEED_CAPTION_GAP_SECONDS, share * 0.1);
+  return Array.from({ length: count }, (_, index) => {
+    const start = roundTime(index * share);
+    return { start, end: roundTime(Math.max(start + 0.1, Math.min(known, (index + 1) * share - gap))) };
+  });
 }
 
 function normalizeCaptionRange(startTime: number, endTime: number) {

@@ -1,3 +1,4 @@
+// Serializable editor presets consumed by both preview and export code.
 import type {
   AutoEditPresetId,
   CaptionStyle,

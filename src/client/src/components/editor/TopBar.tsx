@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, ChevronLeft, Loader2, Redo2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { EXPORT_PRESETS } from "../../../../core/constants";
+import { EXPORT_PRESETS } from "@shared/presets";
 import { useEditor } from "./EditorContext";
 import { vokk } from "@/lib/api";
 

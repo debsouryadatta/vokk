@@ -1,5 +1,5 @@
-import { AUTO_EDIT_PRESETS, EXPORT_PRESETS } from "../core/constants";
-import { VokkUserError } from "../shared/errors";
+import { AUTO_EDIT_PRESETS, EXPORT_PRESETS } from "../shared/presets";
+import { VokkUserError } from "./errors";
 import { isAllowedPexelsUrl } from "./pexels";
 import type {
   CreateCaptionInput,

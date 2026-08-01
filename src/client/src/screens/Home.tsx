@@ -3,9 +3,9 @@ import { Clapperboard, Film, Loader2, Plus, Trash2, Upload } from "lucide-react"
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { formatClock, formatDate } from "@/lib/format";
-import { EXPORT_PRESETS } from "../../../core/constants";
-import type { AppState } from "../../../shared/api";
-import type { Project, ProjectStatus } from "../../../core";
+import { EXPORT_PRESETS } from "@shared/presets";
+import type { AppState } from "@shared/api";
+import type { Project, ProjectStatus } from "@shared/types";
 
 type HomeProps = {
   state: AppState;

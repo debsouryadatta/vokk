@@ -1,10 +1,10 @@
-import React, { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Home } from "./screens/Home";
 import { Editor } from "./screens/Editor";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { VIDEO_ACCEPT, pickFile, vokk } from "@/lib/api";
-import type { AppProjectBundle, AppState } from "../../shared/api";
+import type { AppProjectBundle, AppState } from "@shared/api";
 
 type Toast = { id: number; message: string };
 

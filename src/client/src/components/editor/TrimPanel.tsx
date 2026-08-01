@@ -1,13 +1,13 @@
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ArrowLeft, AudioLines, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { normalizeAppliedCuts } from "../../../../core/cuts";
+import { normalizeAppliedCuts } from "@shared/timeline";
 import { formatRange, formatSeconds, formatClock } from "@/lib/format";
 import { useEditor } from "./EditorContext";
 import { vokk } from "@/lib/api";
-import type { CaptionChunk, Cut } from "../../../../core";
+import type { CaptionChunk, Cut } from "@shared/types";
 
 /** Word gaps longer than this count as removable silence. */
 const SILENCE_GAP_SECONDS = 0.45;

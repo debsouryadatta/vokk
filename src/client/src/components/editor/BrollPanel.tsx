@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Clapperboard, Image as ImageIcon, KeyRound, Loader2, Search, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,8 +6,8 @@ import { cn } from "@/lib/utils";
 import { formatClock } from "@/lib/format";
 import { useEditor } from "./EditorContext";
 import { BROLL_ACCEPT, pickFile, vokk } from "@/lib/api";
-import type { StockAsset } from "../../../../core";
-import type { PexelsStatus } from "../../../../shared/api";
+import type { StockAsset } from "@shared/types";
+import type { PexelsStatus } from "@shared/api";
 
 export type BrollTarget = {
   start: number;

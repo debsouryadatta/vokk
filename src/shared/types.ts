@@ -1,3 +1,4 @@
+/** Domain types shared by the browser, API server, and export renderer. */
 export type ProjectStatus =
   | "uploading"
   | "processing"

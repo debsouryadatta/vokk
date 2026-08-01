@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import { vokkConfig } from "../shared/config";
+import { vokkConfig } from "./config";
 
 /**
  * All AI work in VOKK goes through the OpenAI API with the user's own key,

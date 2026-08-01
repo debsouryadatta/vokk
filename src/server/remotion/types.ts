@@ -1,4 +1,4 @@
-import type { CaptionStyle } from "../core/types.js";
+import type { CaptionStyle } from "../../shared/types.js";
 
 export type RenderWord = {
   word: string;

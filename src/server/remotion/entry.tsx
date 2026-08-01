@@ -2,6 +2,7 @@ import { Composition, registerRoot, type CalculateMetadataFunction } from "remot
 import { VokkComposition } from "./VokkComposition";
 import type { VokkRenderProps } from "./types";
 
+/** Safe metadata defaults; real export values arrive through inputProps. */
 const defaultProps: VokkRenderProps = {
   videoSrc: "",
   musicSrc: null,

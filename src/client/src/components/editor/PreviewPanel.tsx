@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   Maximize,
@@ -22,9 +22,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { formatClock } from "@/lib/format";
-import { EXPORT_PRESETS } from "../../../../core/constants";
-import { accentWordIndex, captionCssForStyle, highlightColorForWord } from "../../../../core/captionRender";
-import { normalizeAppliedCuts } from "../../../../core/cuts";
+import { EXPORT_PRESETS } from "@shared/presets";
+import { accentWordIndex, captionCssForStyle, highlightColorForWord } from "@shared/captions";
+import { normalizeAppliedCuts } from "@shared/timeline";
 import { useEditor } from "./EditorContext";
 import type { CSSProperties } from "react";
 

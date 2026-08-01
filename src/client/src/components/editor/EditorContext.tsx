@@ -1,6 +1,6 @@
 import React, { createContext, useContext } from "react";
 import type { RefObject } from "react";
-import type { AppProjectBundle } from "../../../../shared/api";
+import type { AppProjectBundle } from "@shared/api";
 
 export type Playback = {
   videoRef: RefObject<HTMLVideoElement | null>;

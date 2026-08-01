@@ -1,11 +1,11 @@
 import { Audio, Video } from "@remotion/media";
 import { AbsoluteFill, Img, Sequence, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
-import { accentWordIndex, captionCssForStyle, highlightColorForWord } from "../core/captionRender";
-import { BUILTIN_CAPTION_STYLES } from "../core/constants";
+import { accentWordIndex, captionCssForStyle, highlightColorForWord } from "../../shared/captions";
+import { BUILTIN_CAPTION_STYLES } from "../../shared/presets";
 import type { CSSProperties } from "react";
 import type { RenderCaption } from "./types";
 import type { VokkRenderProps } from "./types";
-import "../assets/fonts/fonts.css";
+import "../../assets/fonts/fonts.css";
 
 const FALLBACK_STYLE = BUILTIN_CAPTION_STYLES[0];
 

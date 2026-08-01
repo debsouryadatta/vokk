@@ -2,11 +2,11 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { BUILTIN_CAPTION_STYLES, EXPORT_PRESETS } from "../core/constants";
-import { buildPlaybackSegments, sourceRangeToOutputSegments } from "../core/cuts";
-import type { Broll, CaptionChunk, Cut, Project } from "../core";
+import { BUILTIN_CAPTION_STYLES, EXPORT_PRESETS } from "../../shared/presets";
+import { buildPlaybackSegments, sourceRangeToOutputSegments } from "../../shared/timeline";
+import type { Broll, CaptionChunk, Cut, Project } from "../../shared/types";
 import type { CancelSignal } from "@remotion/renderer";
-import type { VokkRenderProps } from "../remotion/types";
+import type { VokkRenderProps } from "./types";
 
 export async function renderProjectWithRemotion(input: {
   repoRoot: string;
@@ -92,26 +92,35 @@ export async function renderProjectWithRemotion(input: {
 
 function resolveRemotionEntry(repoRoot: string) {
   const candidates = [
-    path.join(repoRoot, "src", "remotion", "entry.tsx"),
-    path.join(process.cwd(), "src", "remotion", "entry.tsx")
+    path.join(repoRoot, "src", "server", "remotion", "entry.tsx"),
+    path.join(process.cwd(), "src", "server", "remotion", "entry.tsx")
   ];
   const entryPoint = candidates.find((candidate) => fs.existsSync(candidate));
   if (!entryPoint) throw new Error("Could not find the local Remotion entry point.");
   return entryPoint;
 }
 
+/**
+ * The render is exactly as long as the source video. Captions or cuts that run
+ * past the end of the footage are clipped by the playback segments rather than
+ * padding the output with a frozen last frame.
+ */
 function durationFromTimeline(project: Project, captions: CaptionChunk[], cuts: Cut[]) {
+  const sourceDuration = Number(project.duration_seconds ?? 0);
+  if (Number.isFinite(sourceDuration) && sourceDuration > 0) return sourceDuration;
+
+  // Duration was never probed (older project, or FFprobe was missing): the
+  // timeline is the only length we know.
   return Math.max(
-    3,
-    Number(project.duration_seconds ?? 0),
-    ...captions.map((caption) => caption.end_time + 1),
-    ...cuts.map((cut) => cut.end_time + 1)
+    0,
+    ...captions.map((caption) => caption.end_time),
+    ...cuts.map((cut) => cut.end_time)
   );
 }
 
 function durationFromSegments(segments: Array<{ outputEnd: number }>, fps: number) {
   const maxOutputEnd = Math.max(0, ...segments.map((segment) => segment.outputEnd));
-  return Math.max(90, Math.ceil(maxOutputEnd * fps));
+  return Math.max(1, Math.round(maxOutputEnd * fps));
 }
 
 function mapCaptionsToOutputTimeline(captions: CaptionChunk[], segments: ReturnType<typeof buildPlaybackSegments>) {

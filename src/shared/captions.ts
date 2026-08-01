@@ -1,5 +1,7 @@
 import type { CaptionStyle } from "./types.js";
 
+/** Pure caption styling shared by browser preview and final export. */
+
 /**
  * Shared caption rendering model. Both the renderer preview overlay and the
  * Remotion export composition derive their inline styles from here so the

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorProvider, type Playback } from "@/components/editor/EditorContext";
 import { TopBar } from "@/components/editor/TopBar";
 import { EditPanel } from "@/components/editor/EditPanel";
@@ -7,9 +7,9 @@ import { AudioPanel } from "@/components/editor/AudioPanel";
 import { TrimPanel } from "@/components/editor/TrimPanel";
 import { TrimTimeline } from "@/components/editor/TrimTimeline";
 import { ExportDialog, type ExportPhase } from "@/components/editor/ExportDialog";
-import { normalizeAppliedCuts } from "../../../core/cuts";
+import { normalizeAppliedCuts } from "@shared/timeline";
 import { vokk } from "@/lib/api";
-import type { AppProjectBundle } from "../../../shared/api";
+import type { AppProjectBundle } from "@shared/api";
 
 type EditorProps = {
   bundle: AppProjectBundle;
@@ -142,10 +142,15 @@ function usePlayback(bundle: AppProjectBundle): Playback {
   const musicVolumeRef = useRef(bundle.project.bg_music_volume);
   musicVolumeRef.current = bundle.project.bg_music_volume;
 
+  // The source video defines the timeline. Captions or cuts that reach past it
+  // must never stretch it — that is what made exports run long.
   const duration = useMemo(() => {
+    const source = metaDuration > 0 ? metaDuration : Number(bundle.project.duration_seconds ?? 0);
+    if (source > 0) return source;
+    // No media loaded (a failed import): fall back to the timeline extent so
+    // the editor still has something to lay out against.
     return Math.max(
-      Number(bundle.project.duration_seconds ?? 0),
-      metaDuration,
+      0,
       ...bundle.captions.map((caption) => caption.end_time),
       ...bundle.cuts.map((cut) => cut.end_time)
     );

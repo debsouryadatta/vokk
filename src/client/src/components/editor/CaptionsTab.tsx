@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { useEditor } from "./EditorContext";
 import { TimeRangePopover } from "./TimeRangePopover";
 import { vokk } from "@/lib/api";
-import type { CaptionChunk } from "../../../../core";
+import type { CaptionChunk } from "@shared/types";
 
 type CaptionsTabProps = {
   onImportTranscript: () => void;

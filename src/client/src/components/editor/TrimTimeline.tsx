@@ -5,7 +5,7 @@ import { Slider } from "@/components/ui/slider";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { formatRulerTick, formatSeconds, formatTimecode } from "@/lib/format";
-import { normalizeAppliedCuts } from "../../../../core/cuts";
+import { normalizeAppliedCuts } from "@shared/timeline";
 import { useEditor } from "./EditorContext";
 import { vokk } from "@/lib/api";
 

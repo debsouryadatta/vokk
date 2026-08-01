@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { Readable } from "node:stream";
-import type { CaptionWord } from "../core";
+import type { CaptionWord } from "../shared/types";
 
 /**
  * AssemblyAI transcription client. Runs server side so the API key and the
