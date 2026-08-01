@@ -1,0 +1,234 @@
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { BUILTIN_CAPTION_STYLES, EXPORT_PRESETS } from "../core/constants";
+import { buildPlaybackSegments, sourceRangeToOutputSegments } from "../core/cuts";
+import type { Broll, CaptionChunk, Cut, Project } from "../core";
+import type { CancelSignal } from "@remotion/renderer";
+import type { VokkRenderProps } from "../remotion/types";
+
+export async function renderProjectWithRemotion(input: {
+  repoRoot: string;
+  project: Project;
+  captions: CaptionChunk[];
+  cuts: Cut[];
+  brolls?: Broll[];
+  outputPath: string;
+  cancelSignal?: CancelSignal;
+  onProgress?: (progress: number) => void;
+}) {
+  if (!input.project.original_path) throw new Error("Original video is missing.");
+
+  const fps = 30;
+  const exportPreset = EXPORT_PRESETS.find((preset) => preset.id === input.project.export_preset) ?? EXPORT_PRESETS[0];
+  const sourceDurationSeconds = durationFromTimeline(input.project, input.captions, input.cuts);
+  const playbackSegments = buildPlaybackSegments(sourceDurationSeconds, input.cuts);
+  const durationInFrames = durationFromSegments(playbackSegments, fps);
+  const brolls = (input.brolls ?? []).filter((broll) => broll.asset_path && fs.existsSync(broll.asset_path));
+  const assetServer = await createAssetServer([
+    ["video", input.project.original_path],
+    ["music", input.project.bg_music_path],
+    ...brolls.map((broll, index): [string, string | null] => [`broll-${index}`, broll.asset_path])
+  ]);
+
+  const props: VokkRenderProps = {
+    videoSrc: assetServer.urlFor("video")!,
+    musicSrc: assetServer.urlFor("music"),
+    musicVolume: input.project.bg_music_volume,
+    captions: mapCaptionsToOutputTimeline(input.captions, playbackSegments),
+    playbackSegments: playbackSegments.map((segment) => ({
+      sourceStart: segment.sourceStart,
+      sourceEnd: segment.sourceEnd,
+      outputStart: segment.outputStart,
+      outputEnd: segment.outputEnd
+    })),
+    brolls: brolls.flatMap((broll, index) => {
+      const src = assetServer.urlFor(`broll-${index}`);
+      if (!src) return [];
+      return sourceRangeToOutputSegments(playbackSegments, broll.start_time, broll.end_time).map((segment) => ({
+        src,
+        type: broll.asset_type,
+        startTime: segment.outputStart,
+        endTime: segment.outputEnd,
+        clipOffset: Math.max(0, segment.sourceStart - broll.start_time)
+      }));
+    }),
+    width: exportPreset.width,
+    height: exportPreset.height,
+    durationInFrames,
+    fps,
+    captionFontSize: input.project.caption_font_size,
+    captionPositionPct: input.project.caption_position_pct,
+    captionPositionXPct: input.project.caption_position_x_pct,
+    captionStyle:
+      BUILTIN_CAPTION_STYLES.find((style) => style.id === input.project.caption_style_id) ?? BUILTIN_CAPTION_STYLES[0]
+  };
+
+  try {
+    const { bundle } = await import("@remotion/bundler");
+    const { renderMedia, selectComposition } = await import("@remotion/renderer");
+    const entryPoint = resolveRemotionEntry(input.repoRoot);
+    const bundled = await bundle({ entryPoint });
+    const composition = await selectComposition({
+      serveUrl: bundled,
+      id: "VokkLocalEdit",
+      inputProps: props
+    });
+
+    await renderMedia({
+      composition,
+      serveUrl: bundled,
+      codec: "h264",
+      outputLocation: input.outputPath,
+      inputProps: props,
+      cancelSignal: input.cancelSignal,
+      onProgress: ({ progress }) => input.onProgress?.(progress)
+    });
+  } finally {
+    await assetServer.close();
+  }
+}
+
+function resolveRemotionEntry(repoRoot: string) {
+  const candidates = [
+    path.join(repoRoot, "src", "remotion", "entry.tsx"),
+    path.join(process.cwd(), "src", "remotion", "entry.tsx")
+  ];
+  const entryPoint = candidates.find((candidate) => fs.existsSync(candidate));
+  if (!entryPoint) throw new Error("Could not find the local Remotion entry point.");
+  return entryPoint;
+}
+
+function durationFromTimeline(project: Project, captions: CaptionChunk[], cuts: Cut[]) {
+  return Math.max(
+    3,
+    Number(project.duration_seconds ?? 0),
+    ...captions.map((caption) => caption.end_time + 1),
+    ...cuts.map((cut) => cut.end_time + 1)
+  );
+}
+
+function durationFromSegments(segments: Array<{ outputEnd: number }>, fps: number) {
+  const maxOutputEnd = Math.max(0, ...segments.map((segment) => segment.outputEnd));
+  return Math.max(90, Math.ceil(maxOutputEnd * fps));
+}
+
+function mapCaptionsToOutputTimeline(captions: CaptionChunk[], segments: ReturnType<typeof buildPlaybackSegments>) {
+  return captions
+    .filter((caption) => caption.is_visible)
+    .flatMap((caption) =>
+      sourceRangeToOutputSegments(segments, caption.start_time, caption.end_time).map((segment) => ({
+        text: caption.text,
+        startTime: segment.outputStart,
+        endTime: segment.outputEnd,
+        words: caption.words
+          .filter((word) => word.end > segment.sourceStart && word.start < segment.sourceEnd)
+          .map((word) => ({
+            word: word.word,
+            start: segment.outputStart + Math.max(0, word.start - segment.sourceStart),
+            end: segment.outputStart + Math.min(segment.sourceEnd - segment.sourceStart, word.end - segment.sourceStart)
+          }))
+      }))
+    );
+}
+
+async function createAssetServer(entries: Array<[string, string | null]>) {
+  const token = randomUUID();
+  const files = new Map(entries.filter((entry): entry is [string, string] => Boolean(entry[1])));
+
+  const server = http.createServer((request, response) => {
+    try {
+      const url = new URL(request.url ?? "/", "http://127.0.0.1");
+      if (url.pathname !== "/asset" || url.searchParams.get("token") !== token) {
+        response.writeHead(404);
+        response.end("Not found");
+        return;
+      }
+
+      const id = url.searchParams.get("id") ?? "";
+      const filePath = files.get(id);
+      if (!filePath || !fs.existsSync(filePath)) {
+        response.writeHead(404);
+        response.end("Missing asset");
+        return;
+      }
+
+      const stat = fs.statSync(filePath);
+      const range = request.headers.range;
+      const headers = {
+        "Content-Type": contentType(filePath),
+        "Access-Control-Allow-Origin": "*",
+        "Accept-Ranges": "bytes"
+      };
+
+      if (range) {
+        const match = /^bytes=(\d+)-(\d*)$/.exec(range);
+        if (!match) {
+          response.writeHead(416, headers);
+          response.end();
+          return;
+        }
+
+        const start = Number(match[1]);
+        const end = match[2] ? Number(match[2]) : stat.size - 1;
+        if (start >= stat.size || end >= stat.size || start > end) {
+          response.writeHead(416, { ...headers, "Content-Range": `bytes */${stat.size}` });
+          response.end();
+          return;
+        }
+
+        response.writeHead(206, {
+          ...headers,
+          "Content-Length": String(end - start + 1),
+          "Content-Range": `bytes ${start}-${end}/${stat.size}`
+        });
+        fs.createReadStream(filePath, { start, end }).pipe(response);
+        return;
+      }
+
+      response.writeHead(200, {
+        ...headers,
+        "Content-Length": String(stat.size)
+      });
+      fs.createReadStream(filePath).pipe(response);
+    } catch {
+      response.writeHead(500);
+      response.end("Asset server error");
+    }
+  });
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
+
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Could not start local asset server.");
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  return {
+    urlFor(id: string) {
+      return files.has(id) ? `${baseUrl}/asset?id=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}` : null;
+    },
+    close() {
+      return new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
+    }
+  };
+}
+
+function contentType(filePath: string) {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === ".mp4" || ext === ".m4v") return "video/mp4";
+  if (ext === ".mov") return "video/quicktime";
+  if (ext === ".webm") return "video/webm";
+  if (ext === ".mp3") return "audio/mpeg";
+  if (ext === ".aac") return "audio/aac";
+  if (ext === ".wav") return "audio/wav";
+  if (ext === ".jpg" || ext === ".jpeg") return "image/jpeg";
+  if (ext === ".png") return "image/png";
+  if (ext === ".gif") return "image/gif";
+  if (ext === ".webp") return "image/webp";
+  return "application/octet-stream";
+}
