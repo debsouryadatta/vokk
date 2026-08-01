@@ -1,12 +1,19 @@
+# Installed dependencies and generated web build
 node_modules
-.next
 dist
 *.tsbuildinfo
+.next
+
+# Local VOKK application data
+/.vokk/
+
+# Environment
 .env
 .env.local
 .env.*.local
 !.env.example
 
+# Local data of the superseded Next.js monorepo
 data/vokk.db
 data/vokk.db-*
 data/uploads
